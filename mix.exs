@@ -110,7 +110,7 @@ defmodule Unity.MixProject do
 
   defp deps do
     [
-      {:localize, "~> 1.4"},
+      {:localize, path: "../localize"},
       # Marcli renders the REPL's markdown through MDEx, a Rust NIF, and the
       # REPL renders plain text without it. `optional` keeps it from the
       # projects that depend on unity; `only` keeps it, MDEx and their own

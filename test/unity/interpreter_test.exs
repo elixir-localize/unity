@@ -311,6 +311,13 @@ defmodule Unity.InterpreterTest do
       assert result.name == "celsius"
       Localize.put_locale(:en)
     end
+
+    test "convert to preferred honours the locale's -u-ms key" do
+      Localize.put_locale("en-US-u-ms-metric")
+      {result, _env} = eval!("100 fahrenheit to preferred")
+      assert result.name == "celsius"
+      Localize.put_locale(:en)
+    end
   end
 
   describe "mixed-unit decomposition" do

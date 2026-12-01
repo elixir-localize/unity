@@ -240,8 +240,8 @@ defmodule Unity.Repl do
     locale_id = String.trim(locale_id)
 
     case Localize.put_locale(locale_id) do
-      {:ok, _} ->
-        IO.puts(Unity.Repl.Color.info("locale set to :#{locale_id}"))
+      {:ok, language_tag} ->
+        IO.puts(Unity.Repl.Color.info("locale set to #{language_tag}"))
 
       {:error, exception} ->
         IO.puts(Unity.Repl.Color.error(Unity.Error.format(Exception.message(exception))))

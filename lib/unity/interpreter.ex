@@ -112,10 +112,8 @@ defmodule Unity.Interpreter do
   # ── Conversion ──
 
   def eval({:convert, expr, {:preferred_system}}, environment) do
-    with {:ok, value, environment} <- eval(expr, environment) do
-      locale = Localize.get_locale()
-      {:ok, territory} = Localize.Territory.territory_from_locale(locale)
-      system = Localize.Unit.measurement_system_for_territory(territory)
+    with {:ok, value, environment} <- eval(expr, environment),
+         {:ok, system} <- preferred_measurement_system() do
       convert_to_system(value, system, environment)
     end
   end
@@ -359,6 +357,17 @@ defmodule Unity.Interpreter do
 
   defp convert_to_system(_value, _system, _environment) do
     {:error, "measurement system conversion requires a unit value"}
+  end
+
+  # The current locale's measurement system, honouring its `-u-ms` key and
+  # `-u-rg` region override as well as its territory.
+  defp preferred_measurement_system do
+    locale = Localize.get_locale()
+
+    case Localize.Unit.measurement_system_from_locale(locale) do
+      {:ok, system} -> {:ok, system}
+      {:error, exception} -> {:error, Exception.message(exception)}
+    end
   end
 
   # ── Mixed-unit decomposition ──

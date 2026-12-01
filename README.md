@@ -21,7 +21,7 @@ An Elixir unit conversion calculator inspired by the Unix [`units`](https://www.
 3 meters
 
 > locale de
-Locale set to :de
+locale set to de
 
 > 1234.5 meter to kilometer
 1,2345 Kilometer

@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.3.0 (Unreleased)
+
+### Changed
+
+* Requires `localize ~> 1.12`.
+
+* `to preferred` takes the measurement system from the whole locale, so a `-u-ms` key or `-u-rg` region override decides it (`en-US-u-ms-metric` converts to metric). The REPL's `locale` command echoes the validated locale (`de_AT` is `de-AT`).
+
 ## v1.2.0 (2026-10-28)
 
 ### Bug Fixes

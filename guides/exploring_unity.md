@@ -177,11 +177,13 @@ The `to preferred` target uses the current locale's measurement system:
 
 ```
 > locale de
-Locale set to :de
+locale set to de
 
 > 100 fahrenheit to preferred
 37,777778 Grad Celsius
 ```
+
+A locale's `-u-ms` key and `-u-rg` region override take precedence over its territory, so `locale en-US-u-ms-metric` converts to metric.
 
 ## Unit names and aliases
 
@@ -273,7 +275,7 @@ Trigonometric, hyperbolic, and logarithmic functions require dimensionless input
 1.175201
 
 > ln(100 percent)
--4.60517
+0
 ```
 
 Passing a dimensioned value is an error:
@@ -484,19 +486,19 @@ In the REPL:
 1.2345 kilometers
 
 > locale de
-Locale set to :de
+locale set to de
 
 > 1234.5 meter to kilometer
 1,2345 Kilometer
 
 > locale ja
-Locale set to :ja
+locale set to ja
 
 > 1234.5 meter to kilometer
 1.2345 キロメートル
 
 > locale fr
-Locale set to :fr
+locale set to fr
 
 > 2.5 kilogram
 2,5 kilogrammes
@@ -531,7 +533,7 @@ CLDR formatting automatically selects the correct plural form:
 2 kilometers
 
 > locale de
-Locale set to :de
+locale set to de
 
 > 1 kilometer
 1 Kilometer

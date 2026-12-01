@@ -9,13 +9,30 @@ defmodule Unity.GnuUnitsImporter.Resolver do
   * `foot` → `{0.3048, %{"m" => 1}}`
   * `newton` → `{1.0, %{"kg" => 1, "m" => 1, "s" => -2}}`
 
-  Resolution is recursive with memoization via the process dictionary
-  to keep stack frames small during deep chains.
+  Resolution is recursive and memoized. The definitions and the prefix
+  lookup data are passed down as a context map, and the memo cache is
+  threaded through every step as an argument and a return value, so a
+  resolution keeps no state outside its own call.
 
   """
 
   @type dimensions :: %{String.t() => integer()}
   @type resolved :: {float(), dimensions()}
+
+  # The definitions and the prefix lookup data, fixed for one resolution.
+  @typep context :: %{
+           primitives: map(),
+           prefixes: map(),
+           definitions: map(),
+           aliases: map(),
+           sorted_prefixes: [String.t()],
+           known_bases: MapSet.t(String.t())
+         }
+
+  # A name is `:resolving` while its own definition is being evaluated, so
+  # a cycle ends in `:error` rather than recursing.
+  @typep cache :: %{String.t() => {:ok, resolved()} | :error | :resolving}
+  @typep result :: {{:ok, resolved()} | :error, cache()}
 
   @max_depth 30
 
@@ -25,185 +42,216 @@ defmodule Unity.GnuUnitsImporter.Resolver do
   """
   @spec resolve_all(Unity.GnuUnitsImporter.Parser.parsed()) :: {:ok, %{String.t() => resolved()}}
   def resolve_all(parsed) do
-    env = %{
-      primitives: parsed.primitives,
-      prefixes: parsed.prefixes,
-      definitions: parsed.definitions,
-      aliases: parsed.aliases
-    }
-
-    Process.put(:gnu_env, env)
-    Process.put(:gnu_cache, %{})
-
-    # Build efficient prefix lookup data: sorted prefix list (longest first)
-    # and a set of known base names for O(1) remainder validation.
-    sorted_prefixes = env.prefixes |> Map.keys() |> Enum.sort_by(&(-byte_size(&1)))
-
-    known_bases_set =
-      MapSet.new(Map.keys(env.primitives) ++ Map.keys(env.definitions) ++ Map.keys(env.aliases))
-
-    Process.put(:gnu_sorted_prefixes, sorted_prefixes)
-    Process.put(:gnu_known_bases, known_bases_set)
-
+    context = build_context(parsed)
     all_names = Map.keys(parsed.definitions) ++ Map.keys(parsed.aliases)
 
-    resolved =
-      Enum.reduce(all_names, %{}, fn name, acc ->
-        try do
-          case resolve(name, 0) do
-            {:ok, value} -> Map.put(acc, name, value)
-            :error -> acc
-          end
-        rescue
-          _ -> acc
-        end
+    {resolved, _cache} =
+      Enum.reduce(all_names, {%{}, %{}}, fn name, {acc, cache} ->
+        resolve_top_level(name, context, acc, cache)
       end)
-
-    Process.delete(:gnu_env)
-    Process.delete(:gnu_cache)
-    Process.delete(:gnu_sorted_prefixes)
-    Process.delete(:gnu_known_bases)
 
     {:ok, resolved}
   end
 
+  # The prefixes are sorted longest first, and the known base names are a
+  # set, so a prefixed name's remainder is checked in constant time.
+  defp build_context(parsed) do
+    sorted_prefixes =
+      parsed.prefixes
+      |> Map.keys()
+      |> Enum.sort_by(&(-byte_size(&1)))
+
+    known_bases =
+      MapSet.new(
+        Map.keys(parsed.primitives) ++ Map.keys(parsed.definitions) ++ Map.keys(parsed.aliases)
+      )
+
+    %{
+      primitives: parsed.primitives,
+      prefixes: parsed.prefixes,
+      definitions: parsed.definitions,
+      aliases: parsed.aliases,
+      sorted_prefixes: sorted_prefixes,
+      known_bases: known_bases
+    }
+  end
+
+  # A definition whose arithmetic overflows a float raises
+  # `ArithmeticError` and is skipped. The cache keeps no entry from the
+  # failed resolution: each name on its path raises again if it is reached.
+  defp resolve_top_level(name, context, acc, cache) do
+    case resolve(name, 0, context, cache) do
+      {{:ok, value}, cache} -> {Map.put(acc, name, value), cache}
+      {:error, cache} -> {acc, cache}
+    end
+  rescue
+    ArithmeticError -> {acc, cache}
+  end
+
   # ── Resolution with memoization ──
 
-  defp resolve(_name, depth) when depth > @max_depth, do: :error
+  @spec resolve(String.t(), non_neg_integer(), context(), cache()) :: result()
+  defp resolve(_name, depth, _context, cache) when depth > @max_depth do
+    {:error, cache}
+  end
 
-  defp resolve(name, depth) do
-    cache = Process.get(:gnu_cache)
-
+  defp resolve(name, depth, context, cache) do
     case Map.get(cache, name) do
-      :resolving -> :error
-      {:ok, _} = hit -> hit
-      :error -> :error
-      nil -> do_resolve_cached(name, depth)
+      :resolving -> {:error, cache}
+      {:ok, _} = hit -> {hit, cache}
+      :error -> {:error, cache}
+      nil -> resolve_uncached(name, depth, context, cache)
     end
   end
 
-  defp do_resolve_cached(name, depth) do
-    Process.put(:gnu_cache, Map.put(Process.get(:gnu_cache), name, :resolving))
-    env = Process.get(:gnu_env)
+  defp resolve_uncached(name, depth, context, cache) do
+    resolving = Map.put(cache, name, :resolving)
+    {result, cache} = resolve_definition(name, depth, context, resolving)
+    {result, Map.put(cache, name, result)}
+  end
 
-    result =
-      cond do
-        Map.has_key?(env.primitives, name) ->
-          {:ok, {1.0, %{name => 1}}}
+  defp resolve_definition(name, depth, context, cache) do
+    cond do
+      Map.has_key?(context.primitives, name) ->
+        {{:ok, {1.0, %{name => 1}}}, cache}
 
-        target = Map.get(env.aliases, name) ->
-          resolve(target, depth + 1)
+      target = Map.get(context.aliases, name) ->
+        resolve(target, depth + 1, context, cache)
 
-        expr = Map.get(env.definitions, name) ->
-          eval_expression(expr, depth + 1)
+      expr = Map.get(context.definitions, name) ->
+        eval_expression(expr, depth + 1, context, cache)
 
-        expr = Map.get(env.prefixes, name) ->
-          eval_expression(expr, depth + 1)
+      expr = Map.get(context.prefixes, name) ->
+        eval_expression(expr, depth + 1, context, cache)
 
-        true ->
-          try_prefix_expansion(name, depth)
-      end
-
-    cache_val = if match?({:ok, _}, result), do: result, else: :error
-    Process.put(:gnu_cache, Map.put(Process.get(:gnu_cache), name, cache_val))
-    result
+      true ->
+        try_prefix_expansion(name, depth, context, cache)
+    end
   end
 
   # ── Expression evaluation ──
 
-  defp eval_expression(expr, depth) do
-    eval_token_list(tokenize(expr), depth)
+  defp eval_expression(expr, depth, context, cache) do
+    eval_token_list(tokenize(expr), depth, context, cache)
   end
 
   # A value is a sum of terms (`5 ft + 7 in`, `26 miles + 385 yards`), each
   # term a quotient of products. `+` and `-` bind loosest, so the tokens are
   # split at them outside parentheses first; the terms must share their
   # dimensions, or the definition is refused.
-  defp eval_token_list(tokens, depth) do
+  defp eval_token_list(tokens, depth, context, cache) do
     case split_on_sum(tokens) do
-      [] -> eval_quotient([], depth)
-      [{1, term}] -> eval_quotient(term, depth)
-      terms -> eval_sum(terms, depth)
+      [] -> eval_quotient([], depth, context, cache)
+      [{1, term}] -> eval_quotient(term, depth, context, cache)
+      terms -> eval_sum(terms, depth, context, cache)
     end
   end
 
-  defp eval_sum(terms, depth) do
-    Enum.reduce_while(terms, {:ok, nil}, fn {sign, tokens}, {:ok, acc} ->
-      case eval_quotient(tokens, depth) do
-        {:ok, {factor, dims}} -> add_term(acc, sign * factor, dims)
-        :error -> {:halt, :error}
-      end
+  defp eval_sum(terms, depth, context, cache) do
+    Enum.reduce_while(terms, {{:ok, nil}, cache}, fn {sign, tokens}, {{:ok, acc}, cache} ->
+      tokens
+      |> eval_quotient(depth, context, cache)
+      |> sum_term(sign, acc)
     end)
   end
 
+  defp sum_term({{:ok, {factor, dims}}, cache}, sign, acc) do
+    case add_term(acc, sign * factor, dims) do
+      {:ok, _sum} = sum -> {:cont, {sum, cache}}
+      :error -> {:halt, {:error, cache}}
+    end
+  end
+
+  defp sum_term({:error, _cache} = error, _sign, _acc) do
+    {:halt, error}
+  end
+
   defp add_term(nil, factor, dims) do
-    {:cont, {:ok, {factor, dims}}}
+    {:ok, {factor, dims}}
   end
 
   defp add_term({acc_factor, dims}, factor, dims) do
-    {:cont, {:ok, {acc_factor + factor, dims}}}
+    {:ok, {acc_factor + factor, dims}}
   end
 
   defp add_term(_acc, _factor, _dims) do
-    {:halt, :error}
+    :error
   end
 
-  defp eval_quotient(tokens, depth) do
+  defp eval_quotient(tokens, depth, context, cache) do
     case split_on_slash(tokens) do
       {num_tokens, []} ->
-        eval_product(num_tokens, depth)
+        eval_product(num_tokens, depth, context, cache)
 
       {num_tokens, den_tokens} ->
-        with {:ok, {nf, nd}} <- eval_product(num_tokens, depth),
-             {:ok, {df, dd}} <- eval_product(den_tokens, depth) do
-          {:ok, {nf / max(df, 1.0e-300), merge_dims(nd, negate_dims(dd))}}
-        end
+        num_tokens
+        |> eval_product(depth, context, cache)
+        |> divide_by(den_tokens, depth, context)
     end
   end
 
-  defp eval_product([], _depth), do: {:ok, {1.0, %{}}}
+  defp divide_by({{:ok, {nf, nd}}, cache}, den_tokens, depth, context) do
+    case eval_product(den_tokens, depth, context, cache) do
+      {{:ok, {df, dd}}, cache} ->
+        {{:ok, {nf / max(df, 1.0e-300), merge_dims(nd, negate_dims(dd))}}, cache}
 
-  defp eval_product(tokens, depth) do
-    consume_product(tokens, 1.0, %{}, depth)
+      {:error, _cache} = error ->
+        error
+    end
   end
 
-  defp consume_product([], factor, dims, _depth), do: {:ok, {factor, dims}}
-
-  defp consume_product([:star | rest], factor, dims, depth) do
-    consume_product(rest, factor, dims, depth)
+  defp divide_by({:error, _cache} = error, _den_tokens, _depth, _context) do
+    error
   end
 
-  defp consume_product([:lparen | rest], factor, dims, depth) do
+  defp eval_product([], _depth, _context, cache) do
+    {{:ok, {1.0, %{}}}, cache}
+  end
+
+  defp eval_product(tokens, depth, context, cache) do
+    consume_product(tokens, {1.0, %{}}, depth, context, cache)
+  end
+
+  defp consume_product([], product, _depth, _context, cache) do
+    {{:ok, product}, cache}
+  end
+
+  defp consume_product([:star | rest], product, depth, context, cache) do
+    consume_product(rest, product, depth, context, cache)
+  end
+
+  defp consume_product([:lparen | rest], product, depth, context, cache) do
     {inner, remaining} = extract_parens(rest, [], 1)
 
-    case eval_token_list(inner, depth) do
-      {:ok, {f, d}} ->
-        {f2, d2, remaining} = maybe_power(remaining, f, d)
-        consume_product(remaining, factor * f2, merge_dims(dims, d2), depth)
-
-      :error ->
-        :error
-    end
+    inner
+    |> eval_token_list(depth, context, cache)
+    |> continue_product(remaining, product, depth, context)
   end
 
-  defp consume_product([{:number, n} | rest], factor, dims, depth) do
+  defp consume_product([{:number, n} | rest], {factor, dims}, depth, context, cache) do
     {n2, d2, remaining} = maybe_power(rest, n, %{})
-    consume_product(remaining, factor * n2, merge_dims(dims, d2), depth)
+    consume_product(remaining, {factor * n2, merge_dims(dims, d2)}, depth, context, cache)
   end
 
-  defp consume_product([{:identifier, name} | rest], factor, dims, depth) do
-    case resolve(name, depth) do
-      {:ok, {f, d}} ->
-        {f2, d2, remaining} = maybe_power(rest, f, d)
-        consume_product(remaining, factor * f2, merge_dims(dims, d2), depth)
-
-      :error ->
-        :error
-    end
+  defp consume_product([{:identifier, name} | rest], product, depth, context, cache) do
+    name
+    |> resolve(depth, context, cache)
+    |> continue_product(rest, product, depth, context)
   end
 
-  defp consume_product([_ | rest], factor, dims, depth) do
-    consume_product(rest, factor, dims, depth)
+  defp consume_product([_ | rest], product, depth, context, cache) do
+    consume_product(rest, product, depth, context, cache)
+  end
+
+  # Multiplies a resolved term, raised to any `^N` that follows it, into the
+  # product and goes on with the remaining tokens.
+  defp continue_product({{:ok, {f, d}}, cache}, remaining, {factor, dims}, depth, context) do
+    {f2, d2, remaining} = maybe_power(remaining, f, d)
+    consume_product(remaining, {factor * f2, merge_dims(dims, d2)}, depth, context, cache)
+  end
+
+  defp continue_product({:error, _cache} = error, _remaining, _product, _depth, _context) do
+    error
   end
 
   # Handle ^N or ^-N after a term
@@ -226,24 +274,34 @@ defmodule Unity.GnuUnitsImporter.Resolver do
 
   # ── Prefix expansion ──
 
-  defp try_prefix_expansion(name, depth) do
-    sorted_prefixes = Process.get(:gnu_sorted_prefixes)
-    known_bases = Process.get(:gnu_known_bases)
+  defp try_prefix_expansion(name, depth, context, cache) do
+    split =
+      Enum.find_value(
+        context.sorted_prefixes,
+        &split_known_prefix(name, &1, context.known_bases)
+      )
 
-    result = Enum.find_value(sorted_prefixes, &split_known_prefix(name, &1, known_bases))
-
-    case result do
+    case split do
       {prefix, remainder} ->
-        prefix_expr = Map.fetch!(Process.get(:gnu_env).prefixes, prefix)
-
-        with {:ok, {pf, _pd}} <- eval_expression(prefix_expr, depth + 1),
-             {:ok, {bf, bd}} <- resolve(remainder, depth + 1) do
-          {:ok, {pf * bf, bd}}
-        end
+        context.prefixes
+        |> Map.fetch!(prefix)
+        |> eval_expression(depth + 1, context, cache)
+        |> apply_prefix(remainder, depth, context)
 
       nil ->
-        :error
+        {:error, cache}
     end
+  end
+
+  defp apply_prefix({{:ok, {pf, _pd}}, cache}, remainder, depth, context) do
+    case resolve(remainder, depth + 1, context, cache) do
+      {{:ok, {bf, bd}}, cache} -> {{:ok, {pf * bf, bd}}, cache}
+      {:error, _cache} = error -> error
+    end
+  end
+
+  defp apply_prefix({:error, _cache} = error, _remainder, _depth, _context) do
+    error
   end
 
   # Returns `{prefix, remainder}` when `name` starts with `prefix` and the
