@@ -1,7 +1,7 @@
 # Status
 
-**Status:** active, 2026-10-28
+**Status:** active, 2026-12-02
 
-**Next release:** 1.2.0
+**Blocked on:** localize ~> 1.12
 
-Under development; functional work is tracked in `TODO.md` and designed in `plans/`. The next release carries the escript fixes on Localize 1.4.3, which reads its data inside an escript.
+Under development; functional work is tracked in `TODO.md`. The next release, 1.3.0, moves unity to Localize 1.12 and makes evaluation and formatting return an error, rather than raise, on input they cannot compute.

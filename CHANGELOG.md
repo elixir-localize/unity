@@ -2,9 +2,21 @@
 
 ## v1.3.0 (Unreleased)
 
+### Bug Fixes
+
+* Evaluation returns an error where it raised: a domain or range error (`sqrt(-1)`, `ln(0)`, `10 ^ 400`), a zero divisor (`1 m / 0 m`), a negative factorial, a float literal out of range or an input that is not a string.
+
+* `assert_eq(a, b)` fails for units that cannot be converted, where it compared their bare values (`assert_eq(1 m, 1 s)` was `true`), and `1|0` reports division by zero.
+
+* `Unity.Formatter.format/2` returns an error for an `:output_format` it cannot apply (`%d` given a float) or an unknown `:format`, where it raised.
+
+* `Unity.GnuUnitsImporter` finds its bundled definitions where the application runs, not where it was compiled, and `Unity.GnuUnitsImporter.export/2` returns an error for a path it cannot write.
+
 ### Changed
 
 * Requires `localize ~> 1.12`.
+
+* The package names `GPL-3.0-or-later` beside `Apache-2.0`, the licence of the GNU units definitions it ships in `priv/definitions.units`, and `LICENSE.md` carries their attribution.
 
 * `to preferred` takes the measurement system from the whole locale, so a `-u-ms` key or `-u-rg` region override decides it (`en-US-u-ms-metric` converts to metric). The REPL's `locale` command echoes the validated locale (`de_AT` is `de-AT`).
 

@@ -96,7 +96,7 @@ defmodule Unity.GnuUnitsImporterTest do
 
       {:ok, resolved} = Resolver.resolve_all(parsed)
       assert_in_delta elem(resolved["foot"], 0), 0.3048, 0.0001
-      assert resolved["foot"] |> elem(1) == %{"m" => 1}
+      assert elem(resolved["foot"], 1) == %{"m" => 1}
     end
 
     test "resolves compound units" do
@@ -138,7 +138,7 @@ defmodule Unity.GnuUnitsImporterTest do
 
       {:ok, resolved} = Resolver.resolve_all(parsed)
       assert_in_delta elem(resolved["smoot"], 0), 1.7018, 0.0001
-      assert resolved["smoot"] |> elem(1) == %{"m" => 1}
+      assert elem(resolved["smoot"], 1) == %{"m" => 1}
     end
 
     test "resolves a difference of terms and a leading sign" do
@@ -187,7 +187,7 @@ defmodule Unity.GnuUnitsImporterTest do
         """)
 
       {:ok, resolved} = Resolver.resolve_all(parsed)
-      assert resolved["hertz"] |> elem(1) == %{"s" => -1}
+      assert elem(resolved["hertz"], 1) == %{"s" => -1}
     end
 
     test "resolves fractions" do
@@ -386,6 +386,20 @@ defmodule Unity.GnuUnitsImporterTest do
         {:error, reason} ->
           IO.puts("Skipping: #{reason}")
       end
+    end
+  end
+
+  describe "paths it cannot use return an error" do
+    test "a path that is not a string" do
+      assert {:error, message} = GnuUnitsImporter.parse(123)
+      assert message =~ "must be a string"
+      assert {:error, _message} = Parser.parse_file(:nope)
+    end
+
+    test "an output path that cannot be written" do
+      assert {:error, message} = GnuUnitsImporter.export("/no/such/directory/gnu_units.exs")
+      assert message =~ "cannot write"
+      assert {:error, _message} = GnuUnitsImporter.export(nil)
     end
   end
 end

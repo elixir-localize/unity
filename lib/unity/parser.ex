@@ -33,12 +33,19 @@ defmodule Unity.Parser do
 
   # ── Whitespace ──
 
-  ws = ascii_string([?\s, ?\t], min: 1) |> ignore()
-  optional_ws = ascii_string([?\s, ?\t], min: 0) |> ignore()
+  ws =
+    ascii_string([?\s, ?\t], min: 1)
+    |> ignore()
+
+  optional_ws =
+    ascii_string([?\s, ?\t], min: 0)
+    |> ignore()
 
   # ── Number literals ──
 
-  sign = ascii_char([?-, ?+]) |> reduce({List, :to_string, []})
+  sign =
+    ascii_char([?-, ?+])
+    |> reduce({List, :to_string, []})
 
   # Digits with optional underscore separators: 1_000_000
   digits = ascii_string([?0..?9, ?_], min: 1)
@@ -117,12 +124,18 @@ defmodule Unity.Parser do
   # Special characters in unit names (°, µ)
   special_identifier =
     choice([
-      string("°C") |> replace("°C"),
-      string("°F") |> replace("°F"),
-      string("°") |> replace("°"),
-      string("µm") |> replace("µm"),
-      string("µs") |> replace("µs"),
-      string("µg") |> replace("µg")
+      string("°C")
+      |> replace("°C"),
+      string("°F")
+      |> replace("°F"),
+      string("°")
+      |> replace("°"),
+      string("µm")
+      |> replace("µm"),
+      string("µs")
+      |> replace("µs"),
+      string("µg")
+      |> replace("µg")
     ])
 
   unit_identifier =
@@ -179,7 +192,8 @@ defmodule Unity.Parser do
       |> ignore(optional_ws)
       |> concat(unit_name)
       |> reduce(:build_quantity),
-      unit_name |> reduce(:build_bare_unit)
+      unit_name
+      |> reduce(:build_bare_unit)
     ])
 
   # ── Parenthesized expression ──
@@ -199,7 +213,7 @@ defmodule Unity.Parser do
       function_call,
       variable_ref,
       string_literal,
-      number |> lookahead_not(ignore(optional_ws) |> concat(unit_identifier)),
+      lookahead_not(number, concat(ignore(optional_ws), unit_identifier)),
       quantity
     ])
 
@@ -260,12 +274,18 @@ defmodule Unity.Parser do
 
   mult_op =
     choice([
-      ignore(optional_ws) |> ascii_char([?*]) |> ignore(optional_ws) |> replace(:mult),
+      ignore(optional_ws)
+      |> ascii_char([?*])
+      |> ignore(optional_ws)
+      |> replace(:mult),
       ignore(optional_ws)
       |> ascii_char([?/])
       |> ignore(optional_ws)
       |> replace(:div),
-      ignore(ws) |> string("per") |> ignore(ws) |> replace(:div)
+      ignore(ws)
+      |> string("per")
+      |> ignore(ws)
+      |> replace(:div)
     ])
 
   term =
@@ -280,8 +300,14 @@ defmodule Unity.Parser do
 
   add_op =
     choice([
-      ignore(optional_ws) |> ascii_char([?+]) |> ignore(optional_ws) |> replace(:add),
-      ignore(optional_ws) |> ascii_char([?-]) |> ignore(optional_ws) |> replace(:sub)
+      ignore(optional_ws)
+      |> ascii_char([?+])
+      |> ignore(optional_ws)
+      |> replace(:add),
+      ignore(optional_ws)
+      |> ascii_char([?-])
+      |> ignore(optional_ws)
+      |> replace(:sub)
     ])
 
   computation =
@@ -298,9 +324,18 @@ defmodule Unity.Parser do
 
   conversion_op =
     choice([
-      ignore(ws) |> string("->") |> ignore(optional_ws) |> replace(:convert),
-      ignore(ws) |> string("to") |> ignore(ws) |> replace(:convert),
-      ignore(ws) |> string("in") |> ignore(ws) |> replace(:convert)
+      ignore(ws)
+      |> string("->")
+      |> ignore(optional_ws)
+      |> replace(:convert),
+      ignore(ws)
+      |> string("to")
+      |> ignore(ws)
+      |> replace(:convert),
+      ignore(ws)
+      |> string("in")
+      |> ignore(ws)
+      |> replace(:convert)
     ])
 
   # Measurement system target: "preferred", "metric", "SI", "us", "US",
@@ -308,14 +343,22 @@ defmodule Unity.Parser do
   # like "usb" or "metric-ton" from being consumed as system keywords.
   system_target =
     choice([
-      string("preferred") |> replace({:preferred_system}),
-      string("metric") |> replace({:measurement_system, :metric}),
-      string("SI") |> replace({:measurement_system, :metric}),
-      string("imperial") |> replace({:measurement_system, :uk}),
-      string("us") |> replace({:measurement_system, :us}),
-      string("US") |> replace({:measurement_system, :us}),
-      string("uk") |> replace({:measurement_system, :uk}),
-      string("UK") |> replace({:measurement_system, :uk})
+      string("preferred")
+      |> replace({:preferred_system}),
+      string("metric")
+      |> replace({:measurement_system, :metric}),
+      string("SI")
+      |> replace({:measurement_system, :metric}),
+      string("imperial")
+      |> replace({:measurement_system, :uk}),
+      string("us")
+      |> replace({:measurement_system, :us}),
+      string("US")
+      |> replace({:measurement_system, :us}),
+      string("uk")
+      |> replace({:measurement_system, :uk}),
+      string("UK")
+      |> replace({:measurement_system, :uk})
     ])
     |> lookahead_not(ascii_char([?a..?z, ?A..?Z, ?0..?9, ?_, ?-]))
 
@@ -397,8 +440,8 @@ defmodule Unity.Parser do
       {:ok, {:convert, {:quantity, 3, {:unit_name, "meters"}}, {:unit_name, "feet"}}}
 
   """
-  @spec parse(String.t()) :: {:ok, term()} | {:error, String.t()}
-  def parse(input) do
+  @spec parse(term()) :: {:ok, term()} | {:error, String.t()}
+  def parse(input) when is_binary(input) do
     case parse_expression(input) do
       {:ok, [ast], "", _context, _line, _offset} ->
         {:ok, ast}
@@ -409,6 +452,10 @@ defmodule Unity.Parser do
       {:error, message, _rest, _context, {line, _}, offset} ->
         {:error, format_parse_error(input, message, line, offset)}
     end
+  end
+
+  def parse(input) do
+    {:error, "expression must be a string, got: #{inspect(input)}"}
   end
 
   @doc """
@@ -438,7 +485,9 @@ defmodule Unity.Parser do
 
   # ── AST builders (called by reduce) ──
 
-  defp strip_underscores(str), do: String.replace(str, "_", "")
+  defp strip_underscores(str) do
+    String.replace(str, "_", "")
+  end
 
   @doc false
   def build_string([chars]) do
@@ -466,7 +515,11 @@ defmodule Unity.Parser do
 
   @doc false
   def build_integer(parts) do
-    str = parts |> Enum.join() |> strip_underscores()
+    str =
+      parts
+      |> Enum.join()
+      |> strip_underscores()
+
     {:number, String.to_integer(str)}
   end
 
@@ -488,11 +541,18 @@ defmodule Unity.Parser do
           float_str
 
         _ ->
-          exp_str = exp_parts |> Enum.join() |> strip_underscores()
+          exp_str =
+            exp_parts
+            |> Enum.join()
+            |> strip_underscores()
+
           float_str <> "e" <> exp_str
       end
 
-    {:number, String.to_float(float_str)}
+    case Float.parse(float_str) do
+      {float, ""} -> {:number, float}
+      _overflow -> {:error, :number_out_of_range}
+    end
   end
 
   @doc false

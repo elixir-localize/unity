@@ -121,9 +121,9 @@ Note: We also support `abs`, `round`, `ceil`, `floor`, `factorial`, `gamma`, `at
 
 * **`-d` / `--digits`**. Controls the maximum number of fractional digits in output. Defaults to 6.
 
-* **`-e` / `--exponential`**. Scientific notation output for numeric values.
+* **`-e` / `--exponential`**. Scientific notation for the bare number of `-t` and for the reciprocal line; the forward value of the default and verbose formats is not yet affected.
 
-* **`-o` / `--output-format`**. Erlang-compatible format string (e.g., `"%.8g"`) for precise control over numeric output. Format strings use Erlang's `:io_lib.format` conventions.
+* **`-o` / `--output-format`**. Erlang-compatible format string (e.g., `"%.8g"`) for precise control over numeric output. Format strings use Erlang's `:io_lib.format` conventions, and a format that cannot be applied (`%d` given a float) is reported as an error. Like `-e`, it shapes the bare number and the reciprocal line.
 
 * **`-s` / `--strict`**. Suppresses reciprocal conversion lines.
 
@@ -167,7 +167,7 @@ Note: We also support `abs`, `round`, `ceil`, `floor`, `factorial`, `gamma`, `at
 
 * **Custom unit definition files**. GNU reads a comprehensive plain-text definitions file and supports user overrides via `~/.units` and `-f` flags. We support custom unit definition files in Elixir `.exs` format, loadable via `Localize.Unit.load_custom_units/1` or the `-f` CLI flag. The `Unity.GnuUnitsImporter` module can parse and convert the GNU definitions file, importing ~2,440 units, ~250 dimensionless constants, and ~75 nonlinear conversions. User-defined units can also be registered at runtime via `Localize.Unit.define_unit/2`.
 
-* **Non-linear unit conversions**. GNU supports ~113 nonlinear conversion functions defined by forward/inverse expression pairs. We implement ~75 of these as `:special` custom units with registered forward/inverse Elixir functions, covering temperature scales (`tempc`, `tempf`, `tempreaumur`), decibel/logarithmic scales (`decibel`, `dBm`, `dBW`, `dBV`, `dBSPL`, `neper`, `bel`, etc.), density hydrometers (`baume`, `twaddell`, `quevenne`, `pH`, `apidegree`), wire/shotgun gauges (`wiregauge`/`awg`, `screwgauge`, `shotgungauge`), shoe and ring sizes, photographic exposure scales (`ev100`, APEX values), atmospheric models (`stdatm-t`, `stdatm-p`, `airmass`), astronomical magnitudes (`vmag`, surface brightness), gauge pressure, and geometry helpers. These work both as function calls (`tempc(100)` → `373.15 kelvin`) and as unit conversions (`100 tempc to fahrenheit`). Not implemented: currency/inflation (~5, require external data), piecewise interpolation tables (~2), sugar/food science (~4), and functions that depend on unresolved GNU definitions.
+* **Non-linear unit conversions**. GNU supports ~113 nonlinear conversion functions defined by forward/inverse expression pairs. We implement ~75 of these as `:special` custom units with registered forward/inverse Elixir functions, covering temperature scales (`tempc`, `tempf`, `tempreaumur`), decibel/logarithmic scales (`decibel`, `dBm`, `dBW`, `dBV`, `dBSPL`, `neper`, `bel`, etc.), density hydrometers (`baume`, `twaddell`, `quevenne`, `pH`, `apidegree`), wire/shotgun gauges (`wiregauge`/`awg`, `screwgauge`, `shotgungauge`), shoe and ring sizes, photographic exposure scales (`ev100`, APEX values), atmospheric models (`stdatm-t`, `stdatm-p`, `airmass`), astronomical magnitudes (`vmag`, surface brightness), gauge pressure, and geometry helpers. These work both as function calls (`tempc(100)` → `373.15 kelvins`) and as unit conversions (`100 tempc to fahrenheit`). Not implemented: currency/inflation (~5, require external data), piecewise interpolation tables (~2), sugar/food science (~4), and functions that depend on unresolved GNU definitions.
 
 ### Not implemented
 
@@ -185,7 +185,7 @@ These features are present in our implementation but not in GNU `units`:
 
 * **Inline conversion syntax**. `3 meters to feet`, `3 m -> cm`, `3 m in cm` — GNU requires separate "from" and "to" prompts or arguments.
 
-* **Locale-aware unit names**. Output uses locale-appropriate unit names and number formatting via CLDR data. `1234.5 meter to kilometer` displays as `1,234 Kilometer` in German locale.
+* **Locale-aware unit names**. Output uses locale-appropriate unit names and number formatting via CLDR data. `1234.5 meter to kilometer` displays as `1,2345 Kilometer` in German locale.
 
 * **Mixed-unit decomposition syntax**. `3.756 hours to h;min;s` decomposes a value across multiple units and displays `3 hours, 45 minutes, 21.6 seconds`. GNU supports unit lists in output but uses a different mechanism.
 

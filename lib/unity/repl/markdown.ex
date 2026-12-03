@@ -65,29 +65,59 @@ defmodule Unity.Repl.Markdown do
   end
 
   defp render_block([first | _] = lines) do
-    if table_row?(first),
-      do: render_table(lines),
-      else: Enum.map_join(lines, "\n", &render_line/1)
+    if table_row?(first) do
+      render_table(lines)
+    else
+      Enum.map_join(lines, "\n", &render_line/1)
+    end
   end
 
-  defp render_line("# " <> rest), do: Color.bold(strip_inline(rest))
-  defp render_line("## " <> rest), do: Color.bold(strip_inline(rest))
-  defp render_line("### " <> rest), do: Color.bold(strip_inline(rest))
-  defp render_line("- " <> rest), do: "  • " <> strip_inline(rest)
-  defp render_line("* " <> rest), do: "  • " <> strip_inline(rest)
-  defp render_line(line), do: strip_inline(line)
+  defp render_line("# " <> rest) do
+    Color.bold(strip_inline(rest))
+  end
 
-  defp table_row?(line), do: String.starts_with?(String.trim_leading(line), "|")
+  defp render_line("## " <> rest) do
+    Color.bold(strip_inline(rest))
+  end
+
+  defp render_line("### " <> rest) do
+    Color.bold(strip_inline(rest))
+  end
+
+  defp render_line("- " <> rest) do
+    "  • " <> strip_inline(rest)
+  end
+
+  defp render_line("* " <> rest) do
+    "  • " <> strip_inline(rest)
+  end
+
+  defp render_line(line) do
+    strip_inline(line)
+  end
+
+  defp table_row?(line) do
+    String.starts_with?(String.trim_leading(line), "|")
+  end
 
   # Column widths are measured on the visible text, before styling adds
   # escape sequences.
   defp render_table(lines) do
-    case lines |> Enum.map(&table_cells/1) |> Enum.reject(&separator_row?/1) do
+    table_rows =
+      lines
+      |> Enum.map(&table_cells/1)
+      |> Enum.reject(&separator_row?/1)
+
+    case table_rows do
       [] ->
         ""
 
       rows ->
-        columns = rows |> Enum.map(&length/1) |> Enum.max()
+        columns =
+          rows
+          |> Enum.map(&length/1)
+          |> Enum.max()
+
         [header | body] = Enum.map(rows, &(&1 ++ List.duplicate("", columns - length(&1))))
         widths = column_widths([header | body])
 
@@ -103,7 +133,9 @@ defmodule Unity.Repl.Markdown do
     rows
     |> Enum.zip_with(& &1)
     |> Enum.map(fn column ->
-      column |> Enum.map(&String.length(visible_text(&1))) |> Enum.max()
+      column
+      |> Enum.map(&String.length(visible_text(&1)))
+      |> Enum.max()
     end)
   end
 
@@ -127,13 +159,19 @@ defmodule Unity.Repl.Markdown do
     |> Enum.map(&(&1 |> String.trim() |> String.replace("\\|", "|")))
   end
 
-  defp separator_row?(cells), do: Enum.all?(cells, &Regex.match?(~r/\A:?-+:?\z/, &1))
+  defp separator_row?(cells) do
+    Enum.all?(cells, &Regex.match?(~r/\A:?-+:?\z/, &1))
+  end
 
   # Strip inline markdown markers, leaving the visible text. Backtick
   # code spans are preserved with dim styling (when colors enabled).
-  defp strip_inline(text), do: inline(text, &Color.bold/1, &Color.italic/1, &Color.dim/1)
+  defp strip_inline(text) do
+    inline(text, &Color.bold/1, &Color.italic/1, &Color.dim/1)
+  end
 
-  defp visible_text(text), do: inline(text, & &1, & &1, & &1)
+  defp visible_text(text) do
+    inline(text, & &1, & &1, & &1)
+  end
 
   defp inline(text, bold, italic, code) do
     text

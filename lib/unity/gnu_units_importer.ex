@@ -4,12 +4,14 @@ defmodule Unity.GnuUnitsImporter do
   the Localize custom unit registry.
 
   Supports simple linear conversions, fractional definitions, compound
-  expressions, and aliases. Function definitions (nonlinear conversions),
-  conditional blocks, and directives are skipped.
+  expressions, sums, and aliases. Conditional blocks and directives are
+  skipped, and so are GNU function definitions: in their place `import/1`
+  registers 75 nonlinear conversions that Unity implements itself, in the
+  `Unity.Conversion` modules.
 
   ## Usage
 
-      # Import from the system default location
+      # Import the definitions bundled with this library
       {:ok, stats} = Unity.GnuUnitsImporter.import()
 
       # Import from a specific file
@@ -25,43 +27,11 @@ defmodule Unity.GnuUnitsImporter do
 
   alias Unity.GnuUnitsImporter.{Parser, Registrar, Resolver}
 
-  @bundled_path Application.app_dir(:unity, "priv/definitions.units")
-
   @system_paths [
     "/opt/homebrew/share/units/definitions.units",
     "/usr/share/units/definitions.units",
     "/usr/local/share/units/definitions.units"
   ]
-
-  @doc """
-  Imports GNU unit definitions and registers them via `Localize.Unit.define_unit/2`.
-
-  ### Arguments
-
-  * `path` — path to the definitions file. If omitted, uses the
-    bundled file shipped with this library.
-
-  ### Returns
-
-  * `{:ok, stats}` where stats is a map with `:imported`, `:skipped`,
-    `:errors`, and `:constants` keys. The `:constants` map contains
-    dimensionless values (e.g., `"dozen" => 12.0`) suitable for use
-    as `let` bindings in a Unity evaluation environment.
-
-  * `{:error, reason}` if the file cannot be found or parsed.
-
-  """
-  @spec import(String.t() | nil) :: {:ok, map()} | {:error, String.t()}
-  def import(path \\ nil) do
-    with {:ok, file_path} <- find_file(path),
-         {:ok, parsed} <- Parser.parse_file(file_path),
-         {:ok, resolved} <- Resolver.resolve_all(parsed) do
-      stats = Registrar.register_all(resolved)
-      constants = Registrar.constants(resolved)
-      register_special_conversions()
-      {:ok, Map.put(stats, :constants, constants)}
-    end
-  end
 
   @temp Unity.Conversion.Temperature
   @db Unity.Conversion.Decibel
@@ -81,6 +51,45 @@ defmodule Unity.GnuUnitsImporter do
   @luminance_base "candela-per-square-meter"
   @density_base "kilogram-per-cubic-meter"
   @energy_base "kilogram-square-meter-per-square-second"
+
+  @doc """
+  Imports GNU unit definitions and registers them in Localize's custom
+  unit registry, with the nonlinear conversions Unity implements.
+
+  ### Arguments
+
+  * `path` — path to the definitions file. If omitted, uses the
+    bundled file shipped with this library.
+
+  ### Returns
+
+  * `{:ok, stats}` where stats is a map with `:imported`, `:skipped`,
+    `:errors`, and `:constants` keys. The `:constants` map contains
+    dimensionless values (e.g., `"dozen" => 12.0`) suitable for use
+    as `let` bindings in a Unity evaluation environment.
+
+  * `{:error, reason}` if the file cannot be found or parsed.
+
+  ### Examples
+
+      iex> {:ok, stats} = Unity.GnuUnitsImporter.import()
+      iex> stats.imported
+      2441
+      iex> stats.constants["dozen"]
+      12.0
+
+  """
+  @spec import(String.t() | nil) :: {:ok, map()} | {:error, String.t()}
+  def import(path \\ nil) do
+    with {:ok, file_path} <- find_file(path),
+         {:ok, parsed} <- Parser.parse_file(file_path),
+         {:ok, resolved} <- Resolver.resolve_all(parsed) do
+      stats = Registrar.register_all(resolved)
+      constants = Registrar.constants(resolved)
+      register_special_conversions()
+      {:ok, Map.put(stats, :constants, constants)}
+    end
+  end
 
   defp register_special_conversions do
     special_units = [
@@ -217,6 +226,11 @@ defmodule Unity.GnuUnitsImporter do
 
   * `{:error, reason}` on failure.
 
+  ### Examples
+
+      iex> Unity.GnuUnitsImporter.export("priv/gnu_units.exs")
+      {:ok, 2487}
+
   """
   @spec export(String.t(), String.t() | nil) :: {:ok, non_neg_integer()} | {:error, String.t()}
   def export(output_path, input_path \\ nil) do
@@ -225,8 +239,7 @@ defmodule Unity.GnuUnitsImporter do
          {:ok, resolved} <- Resolver.resolve_all(parsed) do
       definitions = Registrar.to_definition_list(resolved)
       content = inspect(definitions, limit: :infinity, pretty: true, width: 100)
-      File.write!(Path.expand(output_path), content <> "\n")
-      {:ok, length(definitions)}
+      write_definitions(output_path, content, length(definitions))
     end
   end
 
@@ -246,6 +259,12 @@ defmodule Unity.GnuUnitsImporter do
 
   * `{:error, reason}` on failure.
 
+  ### Examples
+
+      iex> {:ok, %{resolved: resolved}} = Unity.GnuUnitsImporter.parse()
+      iex> resolved["furlong"]
+      {201.168, %{"m" => 1}}
+
   """
   @spec parse(String.t() | nil) :: {:ok, map()} | {:error, String.t()}
   def parse(path \\ nil) do
@@ -256,21 +275,35 @@ defmodule Unity.GnuUnitsImporter do
     end
   end
 
-  defp find_file(nil) do
-    # Prefer the bundled file shipped with this library.
-    # Fall back to system-installed GNU units if the bundled file is missing.
-    all_paths = [@bundled_path | @system_paths]
+  defp write_definitions(output_path, content, count) when is_binary(output_path) do
+    expanded = Path.expand(output_path)
 
-    case Enum.find(all_paths, &File.exists?/1) do
-      nil ->
-        {:error, "GNU units definition file not found. Searched: #{Enum.join(all_paths, ", ")}"}
-
-      path ->
-        {:ok, path}
+    case File.write(expanded, content <> "\n") do
+      :ok -> {:ok, count}
+      {:error, reason} -> {:error, "cannot write #{expanded}: #{:file.format_error(reason)}"}
     end
   end
 
-  defp find_file(path) do
+  defp write_definitions(output_path, _content, _count) do
+    {:error, "output path must be a string, got: #{inspect(output_path)}"}
+  end
+
+  defp find_file(nil) do
+    # Prefer the bundled file shipped with this library, found where the
+    # application runs rather than where it was compiled. Fall back to
+    # system-installed GNU units if the bundled file is missing.
+    bundled_path = Application.app_dir(:unity, "priv/definitions.units")
+    all_paths = [bundled_path | @system_paths]
+    path = Enum.find(all_paths, &File.exists?/1)
+
+    if is_nil(path) do
+      {:error, "GNU units definition file not found. Searched: #{Enum.join(all_paths, ", ")}"}
+    else
+      {:ok, path}
+    end
+  end
+
+  defp find_file(path) when is_binary(path) do
     expanded = Path.expand(path)
 
     if File.exists?(expanded) do
@@ -278,5 +311,9 @@ defmodule Unity.GnuUnitsImporter do
     else
       {:error, "file not found: #{expanded}"}
     end
+  end
+
+  defp find_file(path) do
+    {:error, "file path must be a string, got: #{inspect(path)}"}
   end
 end

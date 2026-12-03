@@ -23,7 +23,7 @@ erl_crash.dump
 /unity
 
 # Ignore package tarball (built via "mix hex.build").
-localize-*.tar
+unity-*.tar
 
 # mise and asdf
 mise.toml

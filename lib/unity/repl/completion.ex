@@ -23,10 +23,16 @@ defmodule Unity.Repl.Completion do
 
   @doc false
   def expand(reverse_chars) do
-    line = reverse_chars |> List.to_string() |> String.reverse()
+    line =
+      reverse_chars
+      |> List.to_string()
+      |> String.reverse()
 
     # Extract the word being typed (last whitespace-delimited token)
-    word = line |> String.split(~r/[\s(,]+/) |> List.last() |> Kernel.||("")
+    word =
+      line
+      |> String.split(~r/[\s(,]+/)
+      |> List.last()
 
     if word == "" do
       {:no, ~c"", []}
@@ -59,7 +65,11 @@ defmodule Unity.Repl.Completion do
 
   defp all_names do
     aliases = Unity.Aliases.all_known_names()
-    custom = Localize.Unit.CustomRegistry.all() |> Map.keys()
+
+    custom =
+      Localize.Unit.CustomRegistry.all()
+      |> Map.keys()
+
     @commands ++ @functions ++ aliases ++ custom
   end
 

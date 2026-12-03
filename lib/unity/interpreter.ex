@@ -8,14 +8,58 @@ defmodule Unity.Interpreter do
 
   """
 
-  # Dialyzer cannot trace DateTime through the generic eval/2 return type,
-  # so the DateTime arithmetic clauses appear unreachable to static analysis.
-  @dialyzer {:nowarn_function, add_values: 3}
-  @dialyzer {:nowarn_function, sub_values: 3}
-  @dialyzer {:nowarn_function, to_seconds: 1}
+  # Built-in functions. All unit-aware functions delegate to
+  # Localize.Unit.Math; bare-number overloads use :math directly.
+  @unit_functions %{
+    "sqrt" => :sqrt,
+    "cbrt" => :cbrt,
+    "abs" => :abs,
+    "round" => :round,
+    "ceil" => :ceil,
+    "floor" => :floor
+  }
 
-  @type env :: %{String.t() => Localize.Unit.t() | number()}
-  @type result :: Localize.Unit.t() | number() | {:decomposed, [Localize.Unit.t()]}
+  @dimensionless_functions %{
+    "sin" => :sin,
+    "cos" => :cos,
+    "tan" => :tan,
+    "asin" => :asin,
+    "acos" => :acos,
+    "atan" => :atan,
+    "ln" => :ln,
+    "log" => :log,
+    "log2" => :log2,
+    "exp" => :exp,
+    "sinh" => :sinh,
+    "cosh" => :cosh,
+    "tanh" => :tanh,
+    "asinh" => :asinh,
+    "acosh" => :acosh,
+    "atanh" => :atanh
+  }
+
+  # Functions that operate on plain numbers only (not units).
+  # Single-argument:
+  @scalar_functions_1 ~w(factorial gamma)
+  # Two-argument:
+  @scalar_functions_2 ~w(atan2 hypot gcd lcm min max mod)
+
+  @all_functions Map.keys(@unit_functions) ++
+                   Map.keys(@dimensionless_functions) ++
+                   @scalar_functions_1 ++
+                   @scalar_functions_2
+
+  @typedoc "A value an expression evaluates to."
+  @type result ::
+          Localize.Unit.t()
+          | number()
+          | boolean()
+          | String.t()
+          | DateTime.t()
+          | {:decomposed, [Localize.Unit.t()]}
+
+  @typedoc "Variable bindings, including `_` for the previous result."
+  @type env :: %{String.t() => result()}
 
   @doc """
   Evaluates a parsed AST in the given environment.
@@ -44,6 +88,10 @@ defmodule Unity.Interpreter do
   """
   @spec eval(term(), env()) :: {:ok, result(), env()} | {:error, String.t()}
   def eval(ast, environment \\ %{})
+
+  def eval(_ast, environment) when not is_map(environment) do
+    {:error, "the environment must be a map of bindings, got: #{inspect(environment)}"}
+  end
 
   # ── Let binding ──
 
@@ -221,6 +269,16 @@ defmodule Unity.Interpreter do
     end
   end
 
+  # ── Literals the parser could not represent ──
+
+  def eval({:error, :division_by_zero}, _environment) do
+    {:error, "division by zero"}
+  end
+
+  def eval({:error, :number_out_of_range}, _environment) do
+    {:error, "number out of range"}
+  end
+
   # ── Catch-all ──
 
   def eval(ast, _environment) do
@@ -279,9 +337,17 @@ defmodule Unity.Interpreter do
     {:error, "cannot resolve unit expression: #{inspect(other)}"}
   end
 
-  defp power_prefix(2), do: "square-"
-  defp power_prefix(3), do: "cubic-"
-  defp power_prefix(n), do: "pow#{n}-"
+  defp power_prefix(2) do
+    "square-"
+  end
+
+  defp power_prefix(3) do
+    "cubic-"
+  end
+
+  defp power_prefix(n) do
+    "pow#{n}-"
+  end
 
   defp resolve_and_create(value, name) do
     case Unity.Aliases.resolve(name) do
@@ -298,7 +364,9 @@ defmodule Unity.Interpreter do
     end
   end
 
-  defp format_suggestions([]), do: ""
+  defp format_suggestions([]) do
+    ""
+  end
 
   defp format_suggestions(suggestions) do
     names = Enum.map(suggestions, fn {name, _dist} -> inspect(name) end)
@@ -333,14 +401,18 @@ defmodule Unity.Interpreter do
   # rejected. Helps the user see *why* the dimensions don't match — useful
   # when an alias resolves to something other than they expected.
   defp base_unit_diagnostic(from, to) do
-    with {:ok, from_base} <- Localize.Unit.BaseUnit.base_unit(from),
-         {:ok, to_base} <- Localize.Unit.BaseUnit.base_unit(to),
-         true <- from_base != to_base do
-      "\n  #{inspect(from)} reduces to #{inspect(from_base)}." <>
-        "\n  #{inspect(to)} reduces to #{inspect(to_base)}."
-    else
-      _ -> ""
-    end
+    from_base = Localize.Unit.BaseUnit.base_unit(from)
+    to_base = Localize.Unit.BaseUnit.base_unit(to)
+    base_unit_lines(from, from_base, to, to_base)
+  end
+
+  defp base_unit_lines(from, {:ok, from_base}, to, {:ok, to_base}) when from_base != to_base do
+    "\n  #{inspect(from)} reduces to #{inspect(from_base)}." <>
+      "\n  #{inspect(to)} reduces to #{inspect(to_base)}."
+  end
+
+  defp base_unit_lines(_from, _from_base, _to, _to_base) do
+    ""
   end
 
   # ── Measurement system conversion ──
@@ -403,21 +475,17 @@ defmodule Unity.Interpreter do
   # ── Arithmetic dispatch ──
 
   defp add_values(%Localize.Unit{} = left, %Localize.Unit{} = right, environment) do
-    case Localize.Unit.Math.add(left, right) do
-      {:ok, result} -> {:ok, result, environment}
-      {:error, reason} -> {:error, format_math_error("add", reason)}
-    end
+    unit_math("add", fn -> Localize.Unit.Math.add(left, right) end, environment)
   end
 
   defp add_values(left, right, environment) when is_number(left) and is_number(right) do
-    {:ok, left + right, environment}
+    number_math("add", fn -> left + right end, environment)
   end
 
   # DateTime + duration (seconds) → DateTime
   defp add_values(%DateTime{} = dt, %Localize.Unit{} = duration, environment) do
-    case to_seconds(duration) do
-      {:ok, seconds} -> {:ok, DateTime.add(dt, trunc(seconds), :second), environment}
-      {:error, _} = error -> error
+    with {:ok, seconds} <- to_seconds(duration) do
+      shift_datetime(dt, seconds, environment)
     end
   end
 
@@ -432,26 +500,22 @@ defmodule Unity.Interpreter do
   # DateTime - DateTime → duration in seconds
   defp sub_values(%DateTime{} = left, %DateTime{} = right, environment) do
     diff = DateTime.diff(left, right, :second)
-    {:ok, Localize.Unit.new!(diff, "second"), environment}
+    new_unit(diff, "second", environment)
   end
 
   # DateTime - duration → DateTime
   defp sub_values(%DateTime{} = dt, %Localize.Unit{} = duration, environment) do
-    case to_seconds(duration) do
-      {:ok, seconds} -> {:ok, DateTime.add(dt, trunc(-seconds), :second), environment}
-      {:error, _} = error -> error
+    with {:ok, seconds} <- to_seconds(duration) do
+      shift_datetime(dt, -seconds, environment)
     end
   end
 
   defp sub_values(%Localize.Unit{} = left, %Localize.Unit{} = right, environment) do
-    case Localize.Unit.Math.sub(left, right) do
-      {:ok, result} -> {:ok, result, environment}
-      {:error, reason} -> {:error, format_math_error("subtract", reason)}
-    end
+    unit_math("subtract", fn -> Localize.Unit.Math.sub(left, right) end, environment)
   end
 
   defp sub_values(left, right, environment) when is_number(left) and is_number(right) do
-    {:ok, left - right, environment}
+    number_math("subtract", fn -> left - right end, environment)
   end
 
   defp sub_values(_left, _right, _environment) do
@@ -459,55 +523,51 @@ defmodule Unity.Interpreter do
   end
 
   defp mult_values(%Localize.Unit{} = left, %Localize.Unit{} = right, environment) do
-    {:ok, result} = Localize.Unit.Math.mult(left, right)
-    {:ok, result, environment}
+    unit_math("multiply", fn -> Localize.Unit.Math.mult(left, right) end, environment)
   end
 
   defp mult_values(%Localize.Unit{} = unit, number, environment) when is_number(number) do
-    {:ok, result} = Localize.Unit.Math.mult(unit, number)
-    {:ok, result, environment}
+    unit_math("multiply", fn -> Localize.Unit.Math.mult(unit, number) end, environment)
   end
 
   defp mult_values(number, %Localize.Unit{} = unit, environment) when is_number(number) do
-    {:ok, result} = Localize.Unit.Math.mult(unit, number)
-    {:ok, result, environment}
+    unit_math("multiply", fn -> Localize.Unit.Math.mult(unit, number) end, environment)
   end
 
   defp mult_values(left, right, environment) when is_number(left) and is_number(right) do
-    {:ok, left * right, environment}
+    number_math("multiply", fn -> left * right end, environment)
   end
 
   defp mult_values(_left, _right, _environment) do
     {:error, "cannot multiply incompatible types"}
   end
 
+  defp div_values(_left, right, _environment) when right == 0 do
+    {:error, "division by zero"}
+  end
+
+  defp div_values(_left, %Localize.Unit{value: value}, _environment) when value == 0 do
+    {:error, "division by zero"}
+  end
+
   defp div_values(%Localize.Unit{} = left, %Localize.Unit{} = right, environment) do
-    {:ok, result} = Localize.Unit.Math.div(left, right)
-    {:ok, result, environment}
+    unit_math("divide", fn -> Localize.Unit.Math.div(left, right) end, environment)
   end
 
   defp div_values(%Localize.Unit{} = unit, number, environment) when is_number(number) do
-    if number == 0 do
-      {:error, "division by zero"}
-    else
-      {:ok, result} = Localize.Unit.Math.div(unit, number)
-      {:ok, result, environment}
-    end
+    unit_math("divide", fn -> Localize.Unit.Math.div(unit, number) end, environment)
   end
 
+  # number / unit → invert the unit then multiply by the number
   defp div_values(number, %Localize.Unit{} = unit, environment) when is_number(number) do
-    # number / unit → invert the unit then multiply by the number
-    {:ok, inverted} = Localize.Unit.Math.invert(unit)
-    {:ok, result} = Localize.Unit.Math.mult(inverted, number)
-    {:ok, result, environment}
+    with {:ok, inverted, environment} <-
+           unit_math("divide", fn -> Localize.Unit.Math.invert(unit) end, environment) do
+      unit_math("divide", fn -> Localize.Unit.Math.mult(inverted, number) end, environment)
+    end
   end
 
   defp div_values(left, right, environment) when is_number(left) and is_number(right) do
-    if right == 0 do
-      {:error, "division by zero"}
-    else
-      {:ok, left / right, environment}
-    end
+    number_math("divide", fn -> left / right end, environment)
   end
 
   defp div_values(_left, _right, _environment) do
@@ -527,7 +587,7 @@ defmodule Unity.Interpreter do
   end
 
   defp power_value(base, exponent, environment) when is_number(base) and is_number(exponent) do
-    {:ok, :math.pow(base, exponent), environment}
+    number_math("raise to a power", fn -> :math.pow(base, exponent) end, environment)
   end
 
   defp power_value(_base, _exponent, _environment) do
@@ -541,18 +601,11 @@ defmodule Unity.Interpreter do
       {:ok, _} ->
         # For "9 m^2", the value stays 9 and the unit becomes square-meter.
         # The exponent applies to the unit, not the value.
-        new_power_unit(unit.value || 1, power_name, environment)
+        new_unit(unit.value || 1, power_name, environment)
 
       {:error, _} ->
         # Fall back to repeated multiplication for compound units
         repeated_mult(unit, int_exp, environment)
-    end
-  end
-
-  defp new_power_unit(value, power_name, environment) do
-    case Localize.Unit.new(value, power_name) do
-      {:ok, result} -> {:ok, result, environment}
-      {:error, exception} -> {:error, Exception.message(exception)}
     end
   end
 
@@ -565,141 +618,116 @@ defmodule Unity.Interpreter do
   end
 
   defp repeated_mult(unit, n, environment) when n > 1 do
-    result =
-      Enum.reduce(2..n, unit, fn _i, acc ->
-        {:ok, product} = Localize.Unit.Math.mult(acc, unit)
-        product
-      end)
+    Enum.reduce_while(2..n, {:ok, unit, environment}, fn _i, {:ok, product, environment} ->
+      case mult_values(product, unit, environment) do
+        {:ok, _product, _environment} = result -> {:cont, result}
+        {:error, _reason} = error -> {:halt, error}
+      end
+    end)
+  end
 
-    {:ok, result, environment}
+  defp repeated_mult(%Localize.Unit{value: value}, n, _environment) when n < 0 and value == 0 do
+    {:error, "division by zero"}
   end
 
   defp repeated_mult(unit, n, environment) when n < 0 do
-    case repeated_mult(unit, -n, environment) do
-      {:ok, result, env} ->
-        case Localize.Unit.Math.invert(result) do
-          {:ok, inverted} -> {:ok, inverted, env}
-          {:error, reason} -> {:error, format_math_error("power", reason)}
-        end
-
-      error ->
-        error
+    with {:ok, result, environment} <- repeated_mult(unit, -n, environment) do
+      unit_math("power", fn -> Localize.Unit.Math.invert(result) end, environment)
     end
   end
 
   # ── Negation ──
 
   defp negate_value(%Localize.Unit{} = unit, environment) do
-    case Localize.Unit.Math.negate(unit) do
-      {:ok, result} -> {:ok, result, environment}
-      {:error, reason} -> {:error, format_math_error("negate", reason)}
-    end
+    unit_math("negate", fn -> Localize.Unit.Math.negate(unit) end, environment)
   end
 
   defp negate_value(number, environment) when is_number(number) do
     {:ok, -number, environment}
   end
 
-  # ── Built-in functions ──
+  defp negate_value(_value, _environment) do
+    {:error, "cannot negate a value that is not a number or a unit"}
+  end
+
+  # ── Arithmetic boundary ──
   #
-  # All unit-aware functions delegate to Localize.Unit.Math.
-  # Bare-number overloads use :math directly.
+  # `:math` and float arithmetic raise `ArithmeticError` for a result
+  # outside their domain or range (`sqrt(-1)`, `0 ^ -1`, `10 ^ 400`), and
+  # have no other API, so these two functions turn that error into an
+  # error tuple. Everything else is checked before it is computed.
 
-  @unit_functions %{
-    "sqrt" => :sqrt,
-    "cbrt" => :cbrt,
-    "abs" => :abs,
-    "round" => :round,
-    "ceil" => :ceil,
-    "floor" => :floor
-  }
+  defp unit_math(operation, function, environment) do
+    case function.() do
+      {:ok, result} -> {:ok, result, environment}
+      {:error, reason} -> {:error, format_math_error(operation, reason)}
+    end
+  rescue
+    ArithmeticError -> {:error, out_of_range(operation)}
+  end
 
-  @dimensionless_functions %{
-    "sin" => :sin,
-    "cos" => :cos,
-    "tan" => :tan,
-    "asin" => :asin,
-    "acos" => :acos,
-    "atan" => :atan,
-    "ln" => :ln,
-    "log" => :log,
-    "log2" => :log2,
-    "exp" => :exp,
-    "sinh" => :sinh,
-    "cosh" => :cosh,
-    "tanh" => :tanh,
-    "asinh" => :asinh,
-    "acosh" => :acosh,
-    "atanh" => :atanh
-  }
+  defp number_math(operation, function, environment) do
+    {:ok, function.(), environment}
+  rescue
+    ArithmeticError -> {:error, out_of_range(operation)}
+  end
 
-  # Functions that operate on plain numbers only (not units).
-  # Single-argument:
-  @scalar_functions_1 ~w(factorial gamma)
-  # Two-argument:
-  @scalar_functions_2 ~w(atan2 hypot gcd lcm min max mod)
+  defp out_of_range(operation) do
+    "cannot #{operation}: the result is undefined or out of range"
+  end
 
-  @all_functions Map.keys(@unit_functions) ++
-                   Map.keys(@dimensionless_functions) ++
-                   @scalar_functions_1 ++
-                   @scalar_functions_2
+  defp new_unit(value, unit_name, environment) do
+    case Localize.Unit.new(value, unit_name) do
+      {:ok, unit} -> {:ok, unit, environment}
+      {:error, exception} -> {:error, Exception.message(exception)}
+    end
+  end
 
+  defp shift_datetime(dt, seconds, environment) do
+    number_math(
+      "add a duration",
+      fn -> DateTime.add(dt, trunc(seconds), :second) end,
+      environment
+    )
+  end
+
+  # ── Built-in functions ──
   defp apply_function(name, [%Localize.Unit{} = unit], environment)
        when is_map_key(@unit_functions, name) do
     math_fn = Map.fetch!(@unit_functions, name)
-
-    case apply(Localize.Unit.Math, math_fn, [unit]) do
-      {:ok, result} -> {:ok, result, environment}
-      {:error, reason} -> {:error, format_math_error(name, reason)}
-    end
+    unit_math(name, fn -> apply(Localize.Unit.Math, math_fn, [unit]) end, environment)
   end
 
   defp apply_function(name, [n], environment)
        when is_map_key(@unit_functions, name) and is_number(n) do
-    result =
-      case name do
-        "sqrt" -> :math.sqrt(n)
-        "cbrt" -> :math.pow(n, 1 / 3)
-        "abs" -> Kernel.abs(n)
-        "round" -> Kernel.round(n)
-        "ceil" -> Kernel.ceil(n)
-        "floor" -> Kernel.floor(n)
-      end
-
-    {:ok, result, environment}
+    number_math(name, fn -> unit_function_result(name, n) end, environment)
   end
 
   defp apply_function(name, [%Localize.Unit{} = unit], environment)
        when is_map_key(@dimensionless_functions, name) do
     math_fn = Map.fetch!(@dimensionless_functions, name)
-
-    case Localize.Unit.Math.apply_dimensionless(math_fn, unit) do
-      {:ok, result} -> {:ok, result, environment}
-      {:error, reason} -> {:error, reason}
-    end
+    unit_math(name, fn -> Localize.Unit.Math.apply_dimensionless(math_fn, unit) end, environment)
   end
 
   defp apply_function(name, [n], environment)
        when is_map_key(@dimensionless_functions, name) and is_number(n) do
-    {:ok, dimensionless_result(name, n), environment}
+    number_math(name, fn -> dimensionless_result(name, n) end, environment)
+  end
+
+  defp apply_function("factorial", [n], _environment) when is_number(n) and n < 0 do
+    {:error, "cannot factorial: the argument must not be negative"}
   end
 
   # Single-argument scalar functions (plain numbers only)
   defp apply_function(name, [n], environment)
        when name in @scalar_functions_1 and is_number(n) do
-    result =
-      case name do
-        "factorial" -> factorial(n)
-        "gamma" -> gamma(n)
-      end
-
-    {:ok, result, environment}
+    number_math(name, fn -> scalar_1_result(name, n) end, environment)
   end
 
   # Two-argument scalar functions (plain numbers only)
   defp apply_function(name, [a, b], environment)
        when name in @scalar_functions_2 and is_number(a) and is_number(b) do
-    {:ok, scalar_2_result(name, a, b), environment}
+    number_math(name, fn -> scalar_2_result(name, a, b) end, environment)
   end
 
   defp apply_function(name, _args, _environment) when name in @all_functions do
@@ -723,7 +751,7 @@ defmodule Unity.Interpreter do
   end
 
   defp apply_function("today", [], environment) do
-    {:ok, DateTime.utc_now() |> DateTime.to_date() |> Date.to_string(), environment}
+    {:ok, Date.to_string(Date.utc_today()), environment}
   end
 
   defp apply_function("datetime", [str], environment) when is_binary(str) do
@@ -734,7 +762,10 @@ defmodule Unity.Interpreter do
   end
 
   defp apply_function("unixtime", [n], environment) when is_number(n) do
-    {:ok, DateTime.from_unix!(trunc(n)), environment}
+    case DateTime.from_unix(trunc(n)) do
+      {:ok, dt} -> {:ok, dt, environment}
+      {:error, _reason} -> {:error, "unixtime: #{n} is outside the supported range"}
+    end
   end
 
   defp apply_function("timestamp", [%DateTime{} = dt], environment) do
@@ -773,24 +804,22 @@ defmodule Unity.Interpreter do
 
   defp apply_function("increase_by", [%Localize.Unit{} = base, pct], environment)
        when is_number(pct) do
-    new_value = base.value * (1 + pct / 100)
-    {:ok, %{base | value: new_value}, environment}
+    unit_math("increase_by", fn -> Localize.Unit.Math.mult(base, 1 + pct / 100) end, environment)
   end
 
   defp apply_function("increase_by", [base, pct], environment)
        when is_number(base) and is_number(pct) do
-    {:ok, base * (1 + pct / 100), environment}
+    number_math("increase_by", fn -> base * (1 + pct / 100) end, environment)
   end
 
   defp apply_function("decrease_by", [%Localize.Unit{} = base, pct], environment)
        when is_number(pct) do
-    new_value = base.value * (1 - pct / 100)
-    {:ok, %{base | value: new_value}, environment}
+    unit_math("decrease_by", fn -> Localize.Unit.Math.mult(base, 1 - pct / 100) end, environment)
   end
 
   defp apply_function("decrease_by", [base, pct], environment)
        when is_number(base) and is_number(pct) do
-    {:ok, base * (1 - pct / 100), environment}
+    number_math("decrease_by", fn -> base * (1 - pct / 100) end, environment)
   end
 
   defp apply_function(
@@ -800,8 +829,7 @@ defmodule Unity.Interpreter do
        ) do
     case Localize.Unit.convert(to, from.name) do
       {:ok, converted} ->
-        pct = (converted.value - from.value) / from.value * 100
-        {:ok, pct, environment}
+        percentage_change(from.value, converted.value, environment)
 
       {:error, _} ->
         {:error, "percentage_change: incompatible units"}
@@ -810,55 +838,173 @@ defmodule Unity.Interpreter do
 
   defp apply_function("percentage_change", [from, to], environment)
        when is_number(from) and is_number(to) do
-    {:ok, (to - from) / from * 100, environment}
+    percentage_change(from, to, environment)
   end
 
   # Special conversion function: tempC(100) → 373.15 kelvin
   defp apply_function(name, [arg], environment) when is_number(arg) do
-    case Localize.Unit.CustomRegistry.get(name) do
-      %{factor: :special, forward: {mod, fun}, base_unit: base_unit} ->
-        result_value = apply(mod, fun, [arg])
-        {:ok, Localize.Unit.new!(result_value, base_unit), environment}
-
-      _ ->
-        {:error, "unknown function: #{inspect(name)}"}
-    end
+    special_conversion(name, Localize.Unit.CustomRegistry.get(name), arg, environment)
   end
 
   defp apply_function(name, _args, _environment) do
     {:error, "unknown function: #{inspect(name)}"}
   end
 
-  defp dimensionless_result("sin", n), do: :math.sin(n)
-  defp dimensionless_result("cos", n), do: :math.cos(n)
-  defp dimensionless_result("tan", n), do: :math.tan(n)
-  defp dimensionless_result("asin", n), do: :math.asin(n)
-  defp dimensionless_result("acos", n), do: :math.acos(n)
-  defp dimensionless_result("atan", n), do: :math.atan(n)
-  defp dimensionless_result("ln", n), do: :math.log(n)
-  defp dimensionless_result("log", n), do: :math.log10(n)
-  defp dimensionless_result("log2", n), do: :math.log2(n)
-  defp dimensionless_result("exp", n), do: :math.exp(n)
-  defp dimensionless_result("sinh", n), do: :math.sinh(n)
-  defp dimensionless_result("cosh", n), do: :math.cosh(n)
-  defp dimensionless_result("tanh", n), do: :math.tanh(n)
-  defp dimensionless_result("asinh", n), do: :math.asinh(n)
-  defp dimensionless_result("acosh", n), do: :math.acosh(n)
-  defp dimensionless_result("atanh", n), do: :math.atanh(n)
+  defp special_conversion(
+         name,
+         %{factor: :special, forward: {mod, fun}} = definition,
+         arg,
+         environment
+       ) do
+    with {:ok, result_value, environment} <-
+           number_math(name, fn -> apply(mod, fun, [arg]) end, environment) do
+      new_unit(result_value, definition.base_unit, environment)
+    end
+  end
 
-  defp scalar_2_result("atan2", a, b), do: :math.atan2(a, b)
-  defp scalar_2_result("hypot", a, b), do: :math.sqrt(a * a + b * b)
-  defp scalar_2_result("gcd", a, b), do: Integer.gcd(trunc(a), trunc(b))
-  defp scalar_2_result("lcm", a, b), do: lcm(trunc(a), trunc(b))
-  defp scalar_2_result("min", a, b), do: min(a, b)
-  defp scalar_2_result("max", a, b), do: max(a, b)
-  defp scalar_2_result("mod", a, b), do: :math.fmod(a, b)
+  defp special_conversion(name, _definition, _arg, _environment) do
+    {:error, "unknown function: #{inspect(name)}"}
+  end
+
+  defp unit_function_result("sqrt", n) do
+    :math.sqrt(n)
+  end
+
+  defp unit_function_result("cbrt", n) do
+    :math.pow(n, 1 / 3)
+  end
+
+  defp unit_function_result("abs", n) do
+    Kernel.abs(n)
+  end
+
+  defp unit_function_result("round", n) do
+    Kernel.round(n)
+  end
+
+  defp unit_function_result("ceil", n) do
+    Kernel.ceil(n)
+  end
+
+  defp unit_function_result("floor", n) do
+    Kernel.floor(n)
+  end
+
+  defp scalar_1_result("factorial", n) do
+    factorial(n)
+  end
+
+  defp scalar_1_result("gamma", n) do
+    gamma(n)
+  end
+
+  defp percentage_change(from, to, environment) do
+    if from == 0 do
+      {:error, "cannot percentage_change: the starting value is zero"}
+    else
+      number_math("percentage_change", fn -> (to - from) / from * 100 end, environment)
+    end
+  end
+
+  defp dimensionless_result("sin", n) do
+    :math.sin(n)
+  end
+
+  defp dimensionless_result("cos", n) do
+    :math.cos(n)
+  end
+
+  defp dimensionless_result("tan", n) do
+    :math.tan(n)
+  end
+
+  defp dimensionless_result("asin", n) do
+    :math.asin(n)
+  end
+
+  defp dimensionless_result("acos", n) do
+    :math.acos(n)
+  end
+
+  defp dimensionless_result("atan", n) do
+    :math.atan(n)
+  end
+
+  defp dimensionless_result("ln", n) do
+    :math.log(n)
+  end
+
+  defp dimensionless_result("log", n) do
+    :math.log10(n)
+  end
+
+  defp dimensionless_result("log2", n) do
+    :math.log2(n)
+  end
+
+  defp dimensionless_result("exp", n) do
+    :math.exp(n)
+  end
+
+  defp dimensionless_result("sinh", n) do
+    :math.sinh(n)
+  end
+
+  defp dimensionless_result("cosh", n) do
+    :math.cosh(n)
+  end
+
+  defp dimensionless_result("tanh", n) do
+    :math.tanh(n)
+  end
+
+  defp dimensionless_result("asinh", n) do
+    :math.asinh(n)
+  end
+
+  defp dimensionless_result("acosh", n) do
+    :math.acosh(n)
+  end
+
+  defp dimensionless_result("atanh", n) do
+    :math.atanh(n)
+  end
+
+  defp scalar_2_result("atan2", a, b) do
+    :math.atan2(a, b)
+  end
+
+  defp scalar_2_result("hypot", a, b) do
+    :math.sqrt(a * a + b * b)
+  end
+
+  defp scalar_2_result("gcd", a, b) do
+    Integer.gcd(trunc(a), trunc(b))
+  end
+
+  defp scalar_2_result("lcm", a, b) do
+    lcm(trunc(a), trunc(b))
+  end
+
+  defp scalar_2_result("min", a, b) do
+    min(a, b)
+  end
+
+  defp scalar_2_result("max", a, b) do
+    max(a, b)
+  end
+
+  defp scalar_2_result("mod", a, b) do
+    :math.fmod(a, b)
+  end
 
   defp factorial(n) when is_integer(n) and n >= 0 do
     Enum.reduce(1..max(n, 1)//1, 1, &Kernel.*/2)
   end
 
-  defp factorial(n) when is_float(n), do: gamma(n + 1)
+  defp factorial(n) when is_float(n) do
+    gamma(n + 1)
+  end
 
   defp gamma(n) do
     if Code.ensure_loaded?(:math) and function_exported?(:math, :gamma, 1) do
@@ -886,43 +1032,57 @@ defmodule Unity.Interpreter do
   # ── Assertion helpers ──
 
   defp do_assert_eq(a, b, tolerance, environment) do
-    {val_a, val_b} = normalize_for_comparison(a, b)
-
-    tol =
-      case tolerance do
-        nil -> abs(val_a) * 1.0e-9
-        %Localize.Unit{} = u -> convert_to_number(u, a)
-        n when is_number(n) -> abs(n)
+    with {:ok, value_a, value_b} <- comparable_values(a, b),
+         {:ok, allowed} <- assertion_tolerance(tolerance, value_a, a) do
+      if abs(value_a - value_b) <= allowed do
+        {:ok, true, environment}
+      else
+        {:error, "assertion failed: #{format_value(a)} != #{format_value(b)}"}
       end
-
-    if abs(val_a - val_b) <= tol do
-      {:ok, true, environment}
-    else
-      {:error, "assertion failed: #{format_value(a)} != #{format_value(b)}"}
     end
   end
 
-  defp normalize_for_comparison(%Localize.Unit{} = a, %Localize.Unit{} = b) do
+  defp comparable_values(%Localize.Unit{} = a, %Localize.Unit{} = b) do
     case Localize.Unit.convert(b, a.name) do
-      {:ok, converted} -> {to_float_value(a), to_float_value(converted)}
-      {:error, _} -> {to_float_value(a), to_float_value(b)}
+      {:ok, converted} ->
+        {:ok, a.value * 1.0, converted.value * 1.0}
+
+      {:error, _reason} ->
+        {:error,
+         "assertion failed: #{format_value(a)} and #{format_value(b)} are not convertible"}
     end
   end
 
-  defp normalize_for_comparison(a, b), do: {to_float_value(a), to_float_value(b)}
+  defp comparable_values(a, b) when is_number(a) and is_number(b) do
+    {:ok, a * 1.0, b * 1.0}
+  end
 
-  defp to_float_value(%Localize.Unit{value: v}), do: v * 1.0
-  defp to_float_value(n) when is_number(n), do: n * 1.0
-  defp to_float_value(other), do: other
+  defp comparable_values(a, b) do
+    {:error, "assert_eq: cannot compare #{format_value(a)} with #{format_value(b)}"}
+  end
 
-  defp convert_to_number(%Localize.Unit{} = tolerance, %Localize.Unit{} = target) do
-    case Localize.Unit.convert(tolerance, target.name) do
-      {:ok, converted} -> abs(converted.value)
-      {:error, _} -> abs(tolerance.value)
+  defp assertion_tolerance(nil, value_a, _a) do
+    {:ok, abs(value_a) * 1.0e-9}
+  end
+
+  defp assertion_tolerance(tolerance, _value_a, _a) when is_number(tolerance) do
+    {:ok, abs(tolerance)}
+  end
+
+  defp assertion_tolerance(%Localize.Unit{} = tolerance, _value_a, %Localize.Unit{} = a) do
+    case Localize.Unit.convert(tolerance, a.name) do
+      {:ok, converted} ->
+        {:ok, abs(converted.value)}
+
+      {:error, _reason} ->
+        {:error,
+         "assert_eq: the tolerance #{format_value(tolerance)} is not convertible to #{inspect(a.name)}"}
     end
   end
 
-  defp convert_to_number(%Localize.Unit{value: v}, _), do: abs(v)
+  defp assertion_tolerance(tolerance, _value_a, _a) do
+    {:error, "assert_eq: invalid tolerance #{format_value(tolerance)}"}
+  end
 
   defp format_value(%Localize.Unit{} = u) do
     case Unity.Formatter.format(u) do
@@ -931,7 +1091,9 @@ defmodule Unity.Interpreter do
     end
   end
 
-  defp format_value(v), do: inspect(v)
+  defp format_value(v) do
+    inspect(v)
+  end
 
   defp format_math_error(operation, reason) when is_binary(reason) do
     "cannot #{operation}: #{reason}"

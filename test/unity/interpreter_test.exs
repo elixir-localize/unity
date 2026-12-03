@@ -356,4 +356,62 @@ defmodule Unity.InterpreterTest do
       assert message =~ "Did you mean"
     end
   end
+
+  describe "input it cannot compute returns an error" do
+    test "domain and range errors" do
+      for input <- ~w[sqrt(-1) ln(0) asin(2) atanh(1) gamma(0) lcm(0,0) mod(1,0)] do
+        assert eval_error(input) =~ "undefined or out of range", input
+      end
+
+      assert eval_error("0 ^ -1") =~ "undefined or out of range"
+      assert eval_error("10 ^ 400") =~ "undefined or out of range"
+      assert eval_error("1.0e300 * 1.0e300") =~ "undefined or out of range"
+      assert eval_error("1.0e300 m * 1.0e300 m") =~ "undefined or out of range"
+    end
+
+    test "zero divisors" do
+      for input <- ["1 m / 0 m", "1 / 0 m", "1 m / 0", "(0 m) ^ -1", "1|0"] do
+        assert eval_error(input) =~ "division by zero", input
+      end
+    end
+
+    test "a negative factorial and a zero starting percentage" do
+      assert eval_error("factorial(-1)") =~ "must not be negative"
+      assert eval_error("percentage_change(0, 1)") =~ "starting value is zero"
+      assert eval_error("percentage_change(0 m, 1 m)") =~ "starting value is zero"
+    end
+
+    test "a float literal out of range" do
+      assert eval_error("1.0e400 m") =~ "number out of range"
+    end
+
+    test "assert_eq on units that cannot be converted" do
+      assert eval_error("assert_eq(1 m, 1 s)") =~ "not convertible"
+      assert eval_error("assert_eq(1 m, 1 m, 1 s)") =~ "tolerance"
+      assert eval_error("assert_eq(\"a\", 1)") =~ "cannot compare"
+    end
+
+    test "increase_by and decrease_by keep the unit" do
+      {result, _env} = eval!("increase_by(100 meters, 15)")
+      assert result.name == "meter"
+      assert_in_delta result.value, 115, 1.0e-9
+
+      {result, _env} = eval!("decrease_by(1000 kg, 5)")
+      assert result.name == "kilogram"
+      assert_in_delta result.value, 950, 1.0e-9
+    end
+
+    test "an environment that is not a map" do
+      {:ok, ast} = Parser.parse("3 m")
+      assert {:error, message} = Interpreter.eval(ast, nil)
+      assert message =~ "environment"
+    end
+
+    test "input that is not a string" do
+      for input <- [nil, :"", 123, %{}, ["3 m"]] do
+        assert {:error, message} = Unity.eval(input)
+        assert message =~ "must be a string"
+      end
+    end
+  end
 end

@@ -39,6 +39,25 @@ defmodule Unity.GnuUnitsImporter.Resolver do
   @doc """
   Resolves all definitions in the parsed data to `{factor, dimensions}` pairs.
 
+  A definition that cannot be reduced to a number times the primitives
+  is left out.
+
+  ### Arguments
+
+  * `parsed` is the map `Unity.GnuUnitsImporter.Parser.parse_content/1`
+    returns.
+
+  ### Returns
+
+  * `{:ok, resolved}` where `resolved` maps each name to its factor and
+    a map of primitive names to their powers.
+
+  ### Examples
+
+      iex> parsed = Unity.GnuUnitsImporter.Parser.parse_content("m !\\nfoot 0.3048 m\\ndozen 12\\n")
+      iex> Unity.GnuUnitsImporter.Resolver.resolve_all(parsed)
+      {:ok, %{"dozen" => {12.0, %{}}, "foot" => {0.3048, %{"m" => 1}}}}
+
   """
   @spec resolve_all(Unity.GnuUnitsImporter.Parser.parsed()) :: {:ok, %{String.t() => resolved()}}
   def resolve_all(parsed) do
@@ -265,12 +284,21 @@ defmodule Unity.GnuUnitsImporter.Resolver do
     {pow(factor, exp), pow_dims(dims, exp), rest}
   end
 
-  defp maybe_power(rest, factor, dims), do: {factor, dims, rest}
+  defp maybe_power(rest, factor, dims) do
+    {factor, dims, rest}
+  end
 
-  defp pow(base, exp) when exp >= 0, do: :math.pow(base, exp)
-  defp pow(base, exp), do: :math.pow(base, exp)
+  defp pow(base, exp) when exp >= 0 do
+    :math.pow(base, exp)
+  end
 
-  defp pow_dims(dims, exp), do: Map.new(dims, fn {k, v} -> {k, v * exp} end)
+  defp pow(base, exp) do
+    :math.pow(base, exp)
+  end
+
+  defp pow_dims(dims, exp) do
+    Map.new(dims, fn {k, v} -> {k, v * exp} end)
+  end
 
   # ── Prefix expansion ──
 
@@ -309,7 +337,10 @@ defmodule Unity.GnuUnitsImporter.Resolver do
   defp split_known_prefix(name, prefix, known_bases) do
     if String.starts_with?(name, prefix) and byte_size(name) > byte_size(prefix) do
       remainder = binary_part(name, byte_size(prefix), byte_size(name) - byte_size(prefix))
-      if MapSet.member?(known_bases, remainder), do: {prefix, remainder}
+
+      if MapSet.member?(known_bases, remainder) do
+        {prefix, remainder}
+      end
     end
   end
 
@@ -357,19 +388,49 @@ defmodule Unity.GnuUnitsImporter.Resolver do
     do_split_sum(rest, [token | acc], sign, terms, depth)
   end
 
-  defp split_on_slash(tokens), do: do_split_slash(tokens, [], 0)
+  defp split_on_slash(tokens) do
+    do_split_slash(tokens, [], 0)
+  end
 
-  defp do_split_slash([], acc, _), do: {Enum.reverse(acc), []}
-  defp do_split_slash([:lparen | r], acc, d), do: do_split_slash(r, [:lparen | acc], d + 1)
-  defp do_split_slash([:rparen | r], acc, d), do: do_split_slash(r, [:rparen | acc], d - 1)
-  defp do_split_slash([:slash | r], acc, 0), do: {Enum.reverse(acc), r}
-  defp do_split_slash([t | r], acc, d), do: do_split_slash(r, [t | acc], d)
+  defp do_split_slash([], acc, _) do
+    {Enum.reverse(acc), []}
+  end
 
-  defp extract_parens([], acc, _), do: {Enum.reverse(acc), []}
-  defp extract_parens([:rparen | r], acc, 1), do: {Enum.reverse(acc), r}
-  defp extract_parens([:rparen | r], acc, d), do: extract_parens(r, [:rparen | acc], d - 1)
-  defp extract_parens([:lparen | r], acc, d), do: extract_parens(r, [:lparen | acc], d + 1)
-  defp extract_parens([t | r], acc, d), do: extract_parens(r, [t | acc], d)
+  defp do_split_slash([:lparen | r], acc, d) do
+    do_split_slash(r, [:lparen | acc], d + 1)
+  end
+
+  defp do_split_slash([:rparen | r], acc, d) do
+    do_split_slash(r, [:rparen | acc], d - 1)
+  end
+
+  defp do_split_slash([:slash | r], acc, 0) do
+    {Enum.reverse(acc), r}
+  end
+
+  defp do_split_slash([t | r], acc, d) do
+    do_split_slash(r, [t | acc], d)
+  end
+
+  defp extract_parens([], acc, _) do
+    {Enum.reverse(acc), []}
+  end
+
+  defp extract_parens([:rparen | r], acc, 1) do
+    {Enum.reverse(acc), r}
+  end
+
+  defp extract_parens([:rparen | r], acc, d) do
+    extract_parens(r, [:rparen | acc], d - 1)
+  end
+
+  defp extract_parens([:lparen | r], acc, d) do
+    extract_parens(r, [:lparen | acc], d + 1)
+  end
+
+  defp extract_parens([t | r], acc, d) do
+    extract_parens(r, [t | acc], d)
+  end
 
   defp merge_dims(a, b) do
     Map.merge(a, b, fn _k, v1, v2 -> v1 + v2 end)
@@ -377,24 +438,46 @@ defmodule Unity.GnuUnitsImporter.Resolver do
     |> Map.new()
   end
 
-  defp negate_dims(dims), do: Map.new(dims, fn {k, v} -> {k, -v} end)
+  defp negate_dims(dims) do
+    Map.new(dims, fn {k, v} -> {k, -v} end)
+  end
 
   # ── Tokenizer ──
 
   defp tokenize(expr) do
-    expr |> String.trim() |> do_tokenize([]) |> Enum.reverse()
+    expr
+    |> String.trim()
+    |> do_tokenize([])
+    |> Enum.reverse()
   end
 
-  defp do_tokenize("", acc), do: acc
+  defp do_tokenize("", acc) do
+    acc
+  end
 
-  defp do_tokenize(<<c, r::binary>>, acc) when c in [?\s, ?\t],
-    do: do_tokenize(String.trim_leading(r), acc)
+  defp do_tokenize(<<c, r::binary>>, acc) when c in [?\s, ?\t] do
+    do_tokenize(String.trim_leading(r), acc)
+  end
 
-  defp do_tokenize("(" <> r, acc), do: do_tokenize(r, [:lparen | acc])
-  defp do_tokenize(")" <> r, acc), do: do_tokenize(r, [:rparen | acc])
-  defp do_tokenize("/" <> r, acc), do: do_tokenize(r, [:slash | acc])
-  defp do_tokenize("*" <> r, acc), do: do_tokenize(r, [:star | acc])
-  defp do_tokenize("^" <> r, acc), do: do_tokenize(r, [:caret | acc])
+  defp do_tokenize("(" <> r, acc) do
+    do_tokenize(r, [:lparen | acc])
+  end
+
+  defp do_tokenize(")" <> r, acc) do
+    do_tokenize(r, [:rparen | acc])
+  end
+
+  defp do_tokenize("/" <> r, acc) do
+    do_tokenize(r, [:slash | acc])
+  end
+
+  defp do_tokenize("*" <> r, acc) do
+    do_tokenize(r, [:star | acc])
+  end
+
+  defp do_tokenize("^" <> r, acc) do
+    do_tokenize(r, [:caret | acc])
+  end
 
   defp do_tokenize(<<c, _::binary>> = input, acc) when c in ?0..?9 or c == ?. do
     {number, rest} = consume_number(input)
@@ -437,12 +520,24 @@ defmodule Unity.GnuUnitsImporter.Resolver do
 
   defp do_tokenize("|" <> rest, [{:number, num} | acc]) do
     {den, rest} = consume_number(String.trim_leading(rest))
-    value = if den != 0, do: num / den, else: 0.0
+
+    value =
+      if den != 0 do
+        num / den
+      else
+        0.0
+      end
+
     do_tokenize(rest, [{:number, value} | acc])
   end
 
-  defp do_tokenize("-", acc), do: [:minus | acc]
-  defp do_tokenize(<<_, rest::binary>>, acc), do: do_tokenize(rest, acc)
+  defp do_tokenize("-", acc) do
+    [:minus | acc]
+  end
+
+  defp do_tokenize(<<_, rest::binary>>, acc) do
+    do_tokenize(rest, acc)
+  end
 
   # A `-` after a number, a name or a closing parenthesis is a subtraction.
   defp value_token?([{:number, _} | _]) do

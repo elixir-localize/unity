@@ -32,7 +32,10 @@ defmodule Unity.CLITest do
   end
 
   test "--list without a category lists the categories" do
-    categories = Localize.Unit.known_categories() |> Enum.sort() |> Enum.join(", ")
+    categories =
+      Localize.Unit.known_categories()
+      |> Enum.sort()
+      |> Enum.join(", ")
 
     assert capture_io(fn -> Unity.CLI.main(["--list"]) end) == categories <> "\n"
     assert capture_io(fn -> Unity.CLI.main(["--list", "--strict"]) end) == categories <> "\n"

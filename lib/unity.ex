@@ -32,7 +32,7 @@ defmodule Unity do
 
   """
 
-  @type result :: Localize.Unit.t() | number() | {:decomposed, [Localize.Unit.t()]}
+  @type result :: Unity.Interpreter.result()
   @type env :: Unity.Interpreter.env()
 
   @doc """

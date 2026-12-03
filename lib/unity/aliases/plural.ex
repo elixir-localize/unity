@@ -102,6 +102,10 @@ defmodule Unity.Aliases.Plural do
     end
   end
 
+  def plural(_name) do
+    []
+  end
+
   @doc """
   Returns alternative spellings of a unit name to try when it does not resolve
   as written.
@@ -142,6 +146,10 @@ defmodule Unity.Aliases.Plural do
         do: candidate
   end
 
+  def candidates(_name) do
+    []
+  end
+
   @doc """
   Returns the singular forms to try for a name that looks like a plural.
 
@@ -174,6 +182,10 @@ defmodule Unity.Aliases.Plural do
     name
     |> map_head_segment(&singularize_word/1)
     |> Enum.reject(&(&1 == name))
+  end
+
+  def singularize(_name) do
+    []
   end
 
   # Applies `fun` to the head noun of a hyphenated name, leaving any trailing
@@ -229,11 +241,17 @@ defmodule Unity.Aliases.Plural do
 
   defp respell(name) do
     Enum.reduce(@spellings, [], fn {from, to}, acc ->
-      if String.contains?(name, from), do: [String.replace(name, from, to) | acc], else: acc
+      if String.contains?(name, from) do
+        [String.replace(name, from, to) | acc]
+      else
+        acc
+      end
     end)
   end
 
-  defp ends_with_sibilant?(stem), do: String.ends_with?(stem, ~w(s x z ch sh))
+  defp ends_with_sibilant?(stem) do
+    String.ends_with?(stem, ~w(s x z ch sh))
+  end
 
   defp vowel_stem?(word) do
     case String.slice(word, -2..-2//1) do

@@ -29,9 +29,20 @@ defmodule Unity.GnuUnitsImporter.Parser do
 
   * `{:error, reason}` if the file cannot be read.
 
+  ### Examples
+
+      iex> {:ok, parsed} = Unity.GnuUnitsImporter.Parser.parse_file(
+      ...>   Application.app_dir(:unity, "priv/definitions.units")
+      ...> )
+      iex> parsed.definitions["furlong"]
+      "40 rod"
+
+      iex> Unity.GnuUnitsImporter.Parser.parse_file("/no/such/file.units")
+      {:error, "cannot read /no/such/file.units: enoent"}
+
   """
   @spec parse_file(String.t()) :: {:ok, parsed()} | {:error, String.t()}
-  def parse_file(path) do
+  def parse_file(path) when is_binary(path) do
     expanded = Path.expand(path)
 
     case File.read(expanded) do
@@ -43,8 +54,34 @@ defmodule Unity.GnuUnitsImporter.Parser do
     end
   end
 
+  def parse_file(path) do
+    {:error, "file path must be a string, got: #{inspect(path)}"}
+  end
+
   @doc """
   Parses GNU units definition content (as a string) into raw data structures.
+
+  ### Arguments
+
+  * `content` is the text of a GNU units definitions file.
+
+  ### Returns
+
+  * a map of the `:primitives`, `:prefixes`, `:definitions`, `:aliases` and
+    `:functions` the content defines, each keyed by name, and the
+    `:skipped` lines.
+
+  ### Examples
+
+      iex> Unity.GnuUnitsImporter.Parser.parse_content("foot 12 inch\\ninch 2.54 cm\\n")
+      %{
+        primitives: %{},
+        prefixes: %{},
+        definitions: %{"foot" => "12 inch", "inch" => "2.54 cm"},
+        aliases: %{},
+        functions: %{},
+        skipped: []
+      }
 
   """
   @spec parse_content(String.t()) :: parsed()
@@ -69,7 +106,9 @@ defmodule Unity.GnuUnitsImporter.Parser do
   # ── Line processing ──
 
   defp parse_line(line, state) do
-    line = strip_comment(line) |> String.trim()
+    line =
+      strip_comment(line)
+      |> String.trim()
 
     cond do
       line == "" ->
@@ -140,7 +179,10 @@ defmodule Unity.GnuUnitsImporter.Parser do
     cond do
       # Function definition: name(x) ...
       String.contains?(name, "(") ->
-        fn_name = String.split(name, "(") |> hd()
+        fn_name =
+          String.split(name, "(")
+          |> hd()
+
         %{state | functions: Map.put(state.functions, fn_name, expression)}
 
       # Prefix definition: name ends with -
@@ -150,7 +192,13 @@ defmodule Unity.GnuUnitsImporter.Parser do
 
       # Primitive unit: expression is ! or !dimensionless
       String.starts_with?(expression, "!") ->
-        type = if expression == "!dimensionless", do: :dimensionless, else: :base
+        type =
+          if expression == "!dimensionless" do
+            :dimensionless
+          else
+            :base
+          end
+
         %{state | primitives: Map.put(state.primitives, name, type)}
 
       # Single-word expression that doesn't contain numbers or operators → alias

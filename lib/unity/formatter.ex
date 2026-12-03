@@ -26,9 +26,11 @@ defmodule Unity.Formatter do
 
   ### Arguments
 
-  * `result` - a `Localize.Unit.t()` or a number.
+  * `result` is any value `Unity.Interpreter.eval/2` returns: a
+    `Localize.Unit.t()`, a number, a decomposed list of units, a
+    `DateTime.t()`, a boolean or a string.
 
-  * `options` - keyword list of formatting options.
+  * `options` is a keyword list of formatting options.
 
   ### Options
 
@@ -48,11 +50,13 @@ defmodule Unity.Formatter do
     Defaults to `false`.
 
   * `:output_format` - a printf-style format string (e.g., `"%.8g"`).
-    When set, overrides `:digits` and `:exponential`.
+    When set, overrides `:digits` and `:exponential`. A format that
+    cannot be applied returns an error.
 
   * `:show_reciprocal` - if `true`, append a reciprocal conversion line
-    (e.g., `/ 0.3048`). Defaults to `true` in `:default` format for
-    conversions. Set to `false` with `--strict` or `--one-line`.
+    (e.g., `/ 0.3048`). Defaults to `false`. The command line sets it
+    for a conversion in the `:default` format unless `--strict` or
+    `--one-line` is given.
 
   ### Returns
 
@@ -67,9 +71,12 @@ defmodule Unity.Formatter do
       {:ok, "9.84252 feet"}
 
   """
-  @spec format(Localize.Unit.t() | number(), keyword()) ::
-          {:ok, String.t()} | {:error, String.t()}
+  @spec format(Unity.Interpreter.result(), options()) :: {:ok, String.t()} | {:error, String.t()}
   def format(result, options \\ [])
+
+  def format(_result, options) when not is_list(options) do
+    {:error, "options must be a keyword list, got: #{inspect(options)}"}
+  end
 
   def format({:decomposed, parts}, options) when is_list(parts) do
     locale_options = build_locale_options(options)
@@ -83,36 +90,16 @@ defmodule Unity.Formatter do
       end)
 
     case results do
-      {:ok, strings} -> {:ok, Enum.reverse(strings) |> Enum.join(", ")}
+      {:ok, strings} -> {:ok, Enum.join(Enum.reverse(strings), ", ")}
       {:error, _} = error -> error
     end
   end
 
   def format(%Localize.Unit{} = unit, options) do
     format_mode = Keyword.get(options, :format, :default)
-    input = Keyword.get(options, :input)
-    locale_options = build_locale_options(options)
 
-    result =
-      case format_mode do
-        :terse ->
-          format_terse(unit, options)
-
-        :verbose ->
-          format_verbose(unit, input, locale_options)
-
-        :default ->
-          format_default(unit, locale_options)
-      end
-
-    with {:ok, main_line} <- result do
-      if Keyword.get(options, :show_reciprocal, false) and unit.value != nil and unit.value != 0 do
-        reciprocal = 1.0 / unit.value
-        {:ok, reciprocal_str} = format_raw_number(reciprocal, options)
-        {:ok, main_line <> "\n\t/ #{reciprocal_str}"}
-      else
-        {:ok, main_line}
-      end
+    with {:ok, main_line} <- format_unit(format_mode, unit, options) do
+      append_reciprocal(main_line, unit.value, options)
     end
   end
 
@@ -128,8 +115,13 @@ defmodule Unity.Formatter do
     {:ok, Date.to_iso8601(date)}
   end
 
-  def format(true, _options), do: {:ok, "true"}
-  def format(false, _options), do: {:ok, "false"}
+  def format(true, _options) do
+    {:ok, "true"}
+  end
+
+  def format(false, _options) do
+    {:ok, "false"}
+  end
 
   def format(result, _options) when is_binary(result) do
     {:ok, result}
@@ -142,8 +134,32 @@ defmodule Unity.Formatter do
   @doc """
   Formats a result value for display, raising on failure.
 
+  ### Arguments
+
+  * `result` is any value `Unity.Interpreter.eval/2` returns.
+
+  * `options` is a keyword list of formatting options.
+
+  ### Options
+
+  The options are those of `format/2`.
+
+  ### Returns
+
+  * the formatted string.
+
+  ### Raises
+
+  * `ArgumentError` when `format/2` returns an error.
+
+  ### Examples
+
+      iex> {:ok, unit} = Localize.Unit.new(9.84252, "foot")
+      iex> Unity.Formatter.format!(unit)
+      "9.84252 feet"
+
   """
-  @spec format!(Localize.Unit.t() | number(), keyword()) :: String.t()
+  @spec format!(Unity.Interpreter.result(), options()) :: String.t()
   def format!(result, options \\ []) do
     case format(result, options) do
       {:ok, string} -> string
@@ -153,11 +169,43 @@ defmodule Unity.Formatter do
 
   # ── Private ──
 
+  defp format_unit(:terse, unit, options) do
+    format_terse(unit, options)
+  end
+
+  defp format_unit(:verbose, unit, options) do
+    format_verbose(unit, Keyword.get(options, :input), build_locale_options(options))
+  end
+
+  defp format_unit(:default, unit, options) do
+    format_default(unit, build_locale_options(options))
+  end
+
+  defp format_unit(format_mode, _unit, _options) do
+    {:error, "unknown format: #{inspect(format_mode)}, expected :default, :verbose or :terse"}
+  end
+
+  # The reciprocal line, `/ 0.3048`, when `:show_reciprocal` is set and
+  # the value has a reciprocal.
+  defp append_reciprocal(main_line, value, options) do
+    if Keyword.get(options, :show_reciprocal, false) and is_number(value) and value != 0 do
+      with {:ok, reciprocal} <- format_raw_number(1.0 / value, options) do
+        {:ok, main_line <> "\n\t/ #{reciprocal}"}
+      end
+    else
+      {:ok, main_line}
+    end
+  end
+
   defp build_locale_options(options) do
     digits = Keyword.get(options, :digits, @default_max_fractional_digits)
-    opts = [max_fractional_digits: digits]
-    opts = if locale = Keyword.get(options, :locale), do: [{:locale, locale} | opts], else: opts
-    opts
+    locale = Keyword.get(options, :locale)
+
+    if is_nil(locale) do
+      [max_fractional_digits: digits]
+    else
+      [locale: locale, max_fractional_digits: digits]
+    end
   end
 
   defp format_default(unit, locale_options) do
@@ -174,7 +222,13 @@ defmodule Unity.Formatter do
   defp format_verbose(unit, input, locale_options) do
     case Localize.Unit.to_string(unit, locale_options) do
       {:ok, string} ->
-        prefix = if input, do: "#{input} = ", else: ""
+        prefix =
+          if input do
+            "#{input} = "
+          else
+            ""
+          end
+
         {:ok, prefix <> string}
 
       {:error, exception} ->
@@ -190,9 +244,7 @@ defmodule Unity.Formatter do
   defp format_raw_number(number, options) when is_number(number) do
     cond do
       output_format = Keyword.get(options, :output_format) ->
-        erlang_fmt = printf_to_erlang(output_format)
-        formatted = :io_lib.format(erlang_fmt, [number / 1])
-        {:ok, IO.chardata_to_string(formatted)}
+        format_with_io_lib(output_format, number)
 
       Keyword.get(options, :exponential, false) ->
         locale_options = build_locale_options(options) ++ [format: :scientific]
@@ -214,6 +266,20 @@ defmodule Unity.Formatter do
 
   defp format_raw_number(number, _options) do
     {:ok, to_string(number)}
+  end
+
+  # `:io_lib.format/2` raises on a format it cannot apply (`%d` given a
+  # float, an unknown directive) and has no other API, so this is the one
+  # place its error becomes an error tuple.
+  defp format_with_io_lib(output_format, number) when is_binary(output_format) do
+    formatted = :io_lib.format(printf_to_erlang(output_format), [number / 1])
+    {:ok, IO.chardata_to_string(formatted)}
+  rescue
+    ArgumentError -> {:error, "invalid output format: #{inspect(output_format)}"}
+  end
+
+  defp format_with_io_lib(output_format, _number) do
+    {:error, "invalid output format: #{inspect(output_format)}"}
   end
 
   # Converts a printf-style format string (e.g., "%.8g") to an Erlang

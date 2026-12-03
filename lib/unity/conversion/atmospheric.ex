@@ -22,13 +22,24 @@ defmodule Unity.Conversion.Atmospheric do
   # polyndx = g/(lapserate R_air) - 1 ≈ 4.2559
   @polyndx 4.2559
 
+  # Atmospheric transmission
+  @extinction_coeff 0.21
+
+  # psig: gauge reading in psi → absolute pressure in Pa
+  @psi 6894.75729316836
+
   # ── Standard atmosphere temperature ──────────────────────────────
 
   # stdatmTH(h) = T0 - lapserate * h (geopotential height → temperature)
   # Valid for troposphere: h ∈ [-5000, 11000] m
   @doc "Geopotential height (m) to standard atmosphere temperature (K)."
-  def stdatm_th_forward(h), do: @stdatm_t0 - @lapserate * h
-  def stdatm_th_inverse(t), do: (@stdatm_t0 - t) / @lapserate
+  def stdatm_th_forward(h) do
+    @stdatm_t0 - @lapserate * h
+  end
+
+  def stdatm_th_inverse(t) do
+    (@stdatm_t0 - t) / @lapserate
+  end
 
   # stdatmT(z) = stdatmTH(geop_ht(z)) — geometric altitude version
   @doc "Geometric altitude (m) to standard atmosphere temperature (K)."
@@ -70,11 +81,21 @@ defmodule Unity.Conversion.Atmospheric do
 
   # geop_ht(z) = R·z / (R + z)
   @doc "Geometric altitude (m) to geopotential height (m)."
-  def geopotential_forward(z), do: @earth_rad * z / (@earth_rad + z)
-  def geopotential_inverse(h), do: @earth_rad * h / (@earth_rad - h)
+  def geopotential_forward(z) do
+    @earth_rad * z / (@earth_rad + z)
+  end
 
-  defp geopotential_height(z), do: geopotential_forward(z)
-  defp geometric_altitude(h), do: geopotential_inverse(h)
+  def geopotential_inverse(h) do
+    @earth_rad * h / (@earth_rad - h)
+  end
+
+  defp geopotential_height(z) do
+    geopotential_forward(z)
+  end
+
+  defp geometric_altitude(h) do
+    geopotential_inverse(h)
+  end
 
   # ── Gravitational acceleration by latitude ──────────────────────
 
@@ -86,7 +107,9 @@ defmodule Unity.Conversion.Atmospheric do
   end
 
   # g_phi is not cleanly invertible (cosine is periodic), return the latitude unchanged.
-  def g_phi_inverse(g), do: g
+  def g_phi_inverse(g) do
+    g
+  end
 
   # ── Effective Earth radius ──────────────────────────────────────
 
@@ -104,7 +127,9 @@ defmodule Unity.Conversion.Atmospheric do
     numerator / denominator
   end
 
-  def earthradius_eff_inverse(r), do: r
+  def earthradius_eff_inverse(r) do
+    r
+  end
 
   # ── Air mass ────────────────────────────────────────────────────
 
@@ -116,7 +141,9 @@ defmodule Unity.Conversion.Atmospheric do
     1 / (:math.sin(alt_rad) + 0.50572 * :math.pow(alt_deg + 6.07995, -1.6364))
   end
 
-  def airmass_inverse(am), do: am
+  def airmass_inverse(am) do
+    am
+  end
 
   # airmassz(zenith) — same but measured from zenith
   @doc "Solar zenith angle (degrees) to relative air mass (dimensionless)."
@@ -125,36 +152,49 @@ defmodule Unity.Conversion.Atmospheric do
     1 / (:math.cos(zen_rad) + 0.50572 * :math.pow(96.07995 - zenith_deg, -1.6364))
   end
 
-  def airmassz_inverse(am), do: am
+  def airmassz_inverse(am) do
+    am
+  end
 
   # ── Atmospheric transmission ────────────────────────────────────
-
-  @extinction_coeff 0.21
 
   @doc "Solar altitude (degrees) to atmospheric transmission fraction."
   def atm_transmission_forward(alt_deg) do
     :math.exp(-@extinction_coeff * airmass_forward(alt_deg))
   end
 
-  def atm_transmission_inverse(t), do: t
+  def atm_transmission_inverse(t) do
+    t
+  end
 
   @doc "Solar zenith angle (degrees) to atmospheric transmission fraction."
   def atm_transmissionz_forward(zenith_deg) do
     :math.exp(-@extinction_coeff * airmassz_forward(zenith_deg))
   end
 
-  def atm_transmissionz_inverse(t), do: t
+  def atm_transmissionz_inverse(t) do
+    t
+  end
 
   # ── Gauge pressure ──────────────────────────────────────────────
 
   @doc "Gauge reading (Pa) to absolute pressure (Pa)."
-  def gaugepressure_forward(x), do: x + @atm
-  def gaugepressure_inverse(p), do: p - @atm
+  def gaugepressure_forward(x) do
+    x + @atm
+  end
+
+  def gaugepressure_inverse(p) do
+    p - @atm
+  end
 
   # psig: gauge reading in psi → absolute pressure in Pa
-  @psi 6894.75729316836
 
   @doc "Gauge reading (psi) to absolute pressure (Pa)."
-  def psig_forward(x), do: x * @psi + @atm
-  def psig_inverse(p), do: (p - @atm) / @psi
+  def psig_forward(x) do
+    x * @psi + @atm
+  end
+
+  def psig_inverse(p) do
+    (p - @atm) / @psi
+  end
 end

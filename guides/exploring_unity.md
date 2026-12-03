@@ -21,16 +21,17 @@ The `eval/2` function returns `{:ok, result, environment}` where `result` is a `
 
 ### As a REPL
 
-```
-$ iex -S mix
+Start it from `iex -S mix`:
+
+```text
 iex> Unity.Repl.start()
-Unity v0.5.0 — type "help" for commands, "quit" to exit
+Unity v1.3.0 — type help for commands, quit to exit
 
 > 3 meters to feet
 9.84252 feet
 
 > _ to inches
-118.11024 inches
+118.110236 inches
 ```
 
 The REPL provides tab completion for unit names and functions, command history across sessions, and full line editing (arrow keys, Ctrl-A/E, etc.).
@@ -68,7 +69,7 @@ echo "3 meters to feet" | ./unity
 
 Addition and subtraction require conformable (same-dimension) units. The result uses the first operand's unit:
 
-```
+```text
 > 12 ft + 3 in
 12.25 feet
 
@@ -78,7 +79,7 @@ Addition and subtraction require conformable (same-dimension) units. The result 
 
 Multiplication and division create compound units:
 
-```
+```text
 > 100 kg * 9.8 m/s^2
 980 kilogram-meter-per-square-second
 
@@ -88,14 +89,14 @@ Multiplication and division create compound units:
 
 Juxtaposition (space between factors) is implicit multiplication with higher precedence than `/`, matching GNU `units` behaviour:
 
-```
+```text
 > kg m / s^2
 1 kilogram-meter-per-square-second
 ```
 
 ### Number formats
 
-```
+```text
 > 1|3 cup to mL
 78.862746 milliliters
 
@@ -113,7 +114,7 @@ Rational numbers use the `|` operator (`1|3` = one-third). Hex (`0xFF`), octal (
 
 ### Variables
 
-```
+```text
 > let distance = 42.195 km
 42.195 kilometers
 
@@ -124,9 +125,10 @@ Rational numbers use the `|` operator (`1|3` = one-third). Hex (`0xFF`), octal (
 20.172908 kilometers per hour
 
 > bindings
-  _ = 20.172414 kilometers per hour
-  distance = 42.195 kilometers
-  time = 2.091667 hours
+  Name      Value
+  _         20.172908 kilometers per hour
+  distance  42.195 kilometers
+  time      2.091667 hours
 ```
 
 Variables persist across expressions within a session. The special variable `_` always holds the previous result.
@@ -135,7 +137,7 @@ Variables persist across expressions within a session. The special variable `_` 
 
 Three conversion syntaxes are supported:
 
-```
+```text
 > 100 celsius to fahrenheit
 212 degrees Fahrenheit
 
@@ -150,7 +152,7 @@ Three conversion syntaxes are supported:
 
 Semicolons in the target decompose a value across multiple units:
 
-```
+```text
 > 3.756 hours to h;min;s
 3 hours, 45 minutes, 21.6 seconds
 
@@ -162,7 +164,7 @@ Semicolons in the target decompose a value across multiple units:
 
 Convert to a locale's preferred unit system:
 
-```
+```text
 > 100 meter to us
 0.062137 miles
 
@@ -175,9 +177,9 @@ Convert to a locale's preferred unit system:
 
 The `to preferred` target uses the current locale's measurement system:
 
-```
+```text
 > locale de
-locale set to de
+info: locale set to de
 
 > 100 fahrenheit to preferred
 37,777778 Grad Celsius
@@ -210,9 +212,9 @@ Every unit also accepts its English plural, so `3 months`, `2 centuries` and `50
 
 Unknown names produce fuzzy suggestions:
 
-```
+```text
 > 3 secnd to minutes
-  unknown unit: "secnd"
+error: ** Unknown unit: "secnd"
   Did you mean: "second", "decade"?
 ```
 
@@ -220,7 +222,7 @@ Unknown names produce fuzzy suggestions:
 
 After importing GNU Units definitions, SI prefixes work on custom units automatically:
 
-```
+```text
 > 1 lightsecond to km
 299,792.458 kilometers
 
@@ -233,7 +235,7 @@ After importing GNU Units definitions, SI prefixes work on custom units automati
 
 Power prefixes also work:
 
-```
+```text
 > 5 square-smoot to square-meter
 14.480616 square meters
 ```
@@ -244,7 +246,7 @@ Power prefixes also work:
 
 These operate on units and adjust dimensions accordingly:
 
-```
+```text
 > sqrt(9 m^2)
 3 meters
 
@@ -264,7 +266,7 @@ These operate on units and adjust dimensions accordingly:
 
 Trigonometric, hyperbolic, and logarithmic functions require dimensionless input (angles or ratios):
 
-```
+```text
 > sin(90 degree)
 1
 
@@ -280,14 +282,14 @@ Trigonometric, hyperbolic, and logarithmic functions require dimensionless input
 
 Passing a dimensioned value is an error:
 
-```
+```text
 > sin(3 meters)
-  sin requires a dimensionless value, got unit with base: meter
+error: ** Cannot sin: Expected a dimensionless unit for sin, got: "meter"
 ```
 
 ### Two-argument functions
 
-```
+```text
 > atan2(1, 1)
 0.785398
 
@@ -315,7 +317,7 @@ Passing a dimensioned value is an error:
 
 ### Introspection
 
-```
+```text
 > unit_of(9.8 m/s^2)
 meter-per-square-second
 
@@ -331,7 +333,7 @@ false
 
 ### Percentages
 
-```
+```text
 > increase_by(100 meters, 15)
 115 meters
 
@@ -344,7 +346,7 @@ false
 
 ### Date and time
 
-```
+```text
 > now()
 2026-04-13T18:30:00.000000Z
 
@@ -352,10 +354,10 @@ false
 2025-03-15T09:00:00Z
 
 > now() - launch
-34300200 seconds
+34,075,800 seconds
 
 > _ to days
-396.99306 days
+394.395833 days
 
 > launch + 365 days
 2026-03-15T09:00:00Z
@@ -374,7 +376,7 @@ false
 
 Verify unit equivalences, useful for teaching and spot-checking:
 
-```
+```text
 > assert_eq(12 inch, 1 foot)
 true
 
@@ -382,7 +384,7 @@ true
 true
 
 > assert_eq(1 meter, 1 foot)
-  assertion failed: 1 meter != 1 foot
+error: ** Error: assertion failed: 1 meter != 1 foot
 ```
 
 The optional third argument is a tolerance.
@@ -396,12 +398,12 @@ iex> {:ok, stats} = Unity.GnuUnitsImporter.import()
 iex> stats.imported
 2441
 iex> map_size(stats.constants)
-250
+253
 ```
 
 After importing, thousands of additional units become available:
 
-```
+```text
 > 1 league to miles
 3 miles
 
@@ -416,7 +418,7 @@ After importing, thousands of additional units become available:
 
 Imported functions work both as function calls and as unit conversions:
 
-```
+```text
 > tempc(100)
 373.15 kelvins
 
@@ -447,24 +449,17 @@ iex> result.value
 36.0
 ```
 
-In the REPL, pass constants as the initial environment:
-
-```
-> gross kg
-144 kilograms
-
-> dozen
-12
-```
+The REPL and the command line start without these bindings, so the constants are for library use.
 
 ### Exporting for repeatable loading
 
-```elixir
-# Export to a file for use without re-parsing
-{:ok, count} = Unity.GnuUnitsImporter.export("priv/gnu_units.exs")
+Export the definitions to a file once, then load that file at application startup without re-parsing:
 
-# Load at application startup
-Localize.Unit.load_custom_units("priv/gnu_units.exs")
+```elixir
+iex> Unity.GnuUnitsImporter.export("priv/gnu_units.exs")
+{:ok, 2487}
+iex> Localize.Unit.load_custom_units("priv/gnu_units.exs")
+{:ok, 2441}
 ```
 
 The CLI supports loading via the `-f` flag:
@@ -481,24 +476,24 @@ Unity produces locale-aware output via Localize's CLDR data. Number formatting, 
 
 In the REPL:
 
-```
+```text
 > 1234.5 meter to kilometer
 1.2345 kilometers
 
 > locale de
-locale set to de
+info: locale set to de
 
 > 1234.5 meter to kilometer
 1,2345 Kilometer
 
 > locale ja
-locale set to ja
+info: locale set to ja
 
 > 1234.5 meter to kilometer
 1.2345 キロメートル
 
 > locale fr
-locale set to fr
+info: locale set to fr
 
 > 2.5 kilogram
 2,5 kilogrammes
@@ -508,7 +503,11 @@ From the CLI:
 
 ```bash
 ./unity --locale de "1234.5 meter to kilometer"
-# 1,2345 Kilometer
+```
+
+```text
+1,2345 Kilometer
+	/ 0,810045
 ```
 
 From the library:
@@ -525,7 +524,7 @@ iex> Unity.format!(result, locale: :ja)
 
 CLDR formatting automatically selects the correct plural form:
 
-```
+```text
 > 1 kilometer
 1 kilometer
 
@@ -533,7 +532,7 @@ CLDR formatting automatically selects the correct plural form:
 2 kilometers
 
 > locale de
-locale set to de
+info: locale set to de
 
 > 1 kilometer
 1 Kilometer
@@ -546,36 +545,27 @@ locale set to de
 
 ### Output formats
 
+The default format shows the value and unit name, then the reciprocal on a second line:
+
 ```bash
-# Default: value and unit name, then the reciprocal on a second line
 ./unity "3 meters to feet"
-# 9.84252 feet
-#	/ 0.1016
-
-# Forward conversion only
-./unity -1 "3 meters to feet"
-# 9.84252 feet
-
-# Verbose: shows the expression and its result
-./unity -v "3 meters to feet"
-# 3 meters to feet = 9.84252 feet
-
-# Terse: bare number only
-./unity -t "3 meters to feet"
-# 9.84252
-
-# Control precision
-./unity -d 2 -1 "3 meters to feet"
-# 9.84 feet
-
-# Scientific notation, for the bare number
-./unity -t -e "1 light-year to km"
-# 9.46073E12
-
-# Printf-style format, for the bare number
-./unity -t -o "%.10g" "3 meters to feet"
-# 9.842519685
 ```
+
+```text
+9.84252 feet
+	/ 0.1016
+```
+
+The other formats, each shown with its output for `3 meters to feet` (and `1 light-year to km` for `-e`):
+
+| Flags | Output | Shows |
+|---|---|---|
+| `-1` | `9.84252 feet` | the forward conversion only |
+| `-v` | `3 meters to feet = 9.84252 feet` | the expression and its result |
+| `-t` | `9.84252` | the bare number |
+| `-d 2 -1` | `9.84 feet` | two fractional digits |
+| `-t -e` | `9.46073E12` | the bare number in scientific notation |
+| `-t -o "%.10g"` | `9.842519685` | the bare number in a printf-style format |
 
 `-e` and `-o` shape the bare number: in the default and verbose formats they apply to the reciprocal line only, which is an open item in `TODO.md`.
 

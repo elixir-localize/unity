@@ -1,7 +1,7 @@
 defmodule Unity.MixProject do
   use Mix.Project
 
-  @version "1.2.0"
+  @version "1.3.0"
   @source_url "https://github.com/elixir-localize/unity"
 
   def project do
@@ -58,11 +58,11 @@ defmodule Unity.MixProject do
 
   defp package do
     [
-      licenses: ["Apache-2.0"],
+      licenses: ["Apache-2.0", "GPL-3.0-or-later"],
       links: links(),
       # `config` is included for the escript: `mix escript.install hex unity`
       # builds the escript inside this package and embeds its configuration.
-      files: ~w(lib priv config .formatter.exs mix.exs README.md CHANGELOG.md LICENSE.md)
+      files: ~w(lib priv config .formatter.exs mix.exs README.md CHANGELOG.md LICENSE*)
     ]
   end
 
@@ -110,7 +110,7 @@ defmodule Unity.MixProject do
 
   defp deps do
     [
-      {:localize, path: "../localize"},
+      {:localize, "~> 1.12"},
       # Marcli renders the REPL's markdown through MDEx, a Rust NIF, and the
       # REPL renders plain text without it. `optional` keeps it from the
       # projects that depend on unity; `only` keeps it, MDEx and their own
@@ -125,6 +125,10 @@ defmodule Unity.MixProject do
     ] ++ maybe_json_polyfill()
   end
 
+  # Localize needs the EEP 68 `:json` module, built into OTP 27 and later.
+  # On OTP 26 it comes from json_polyfill, which this project adds for its
+  # own builds there (the escript included); a project that depends on
+  # unity on OTP 26 adds it itself, as Localize's README describes.
   defp maybe_json_polyfill do
     if Code.ensure_loaded?(:json) do
       []

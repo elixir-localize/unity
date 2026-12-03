@@ -17,25 +17,37 @@ defmodule Unity.Conversion.Temperature do
 
   @doc "Celsius to kelvin."
   @spec celsius_forward(number()) :: float()
-  def celsius_forward(x), do: x + @stdtemp
+  def celsius_forward(x) do
+    x + @stdtemp
+  end
 
   @doc "Kelvin to Celsius."
   @spec celsius_inverse(number()) :: float()
-  def celsius_inverse(k), do: k - @stdtemp
+  def celsius_inverse(k) do
+    k - @stdtemp
+  end
 
   @doc "Fahrenheit to kelvin."
   @spec fahrenheit_forward(number()) :: float()
-  def fahrenheit_forward(x), do: (x - 32) * 5 / 9 + @stdtemp
+  def fahrenheit_forward(x) do
+    (x - 32) * 5 / 9 + @stdtemp
+  end
 
   @doc "Kelvin to Fahrenheit."
   @spec fahrenheit_inverse(number()) :: float()
-  def fahrenheit_inverse(k), do: (k - @stdtemp) * 9 / 5 + 32
+  def fahrenheit_inverse(k) do
+    (k - @stdtemp) * 9 / 5 + 32
+  end
 
   @doc "Réaumur to kelvin."
   @spec reaumur_forward(number()) :: float()
-  def reaumur_forward(x), do: x * 5 / 4 + @stdtemp
+  def reaumur_forward(x) do
+    x * 5 / 4 + @stdtemp
+  end
 
   @doc "Kelvin to Réaumur."
   @spec reaumur_inverse(number()) :: float()
-  def reaumur_inverse(k), do: (k - @stdtemp) * 4 / 5
+  def reaumur_inverse(k) do
+    (k - @stdtemp) * 4 / 5
+  end
 end

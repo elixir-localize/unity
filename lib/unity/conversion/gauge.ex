@@ -4,10 +4,14 @@ defmodule Unity.Conversion.Gauge do
 
   """
 
+  @inch 0.0254
+  @pound 0.45359237
+  @lead_density 11_340.0
+  @pi :math.pi()
+
   # ── American Wire Gauge (AWG) ───────────────────────────────────
 
   # wiregauge(g) = (1/200) * 92^((36 - g) / 39) inches → meters
-  @inch 0.0254
 
   @doc "AWG gauge number to wire diameter in meters."
   def wiregauge_forward(g) do
@@ -23,19 +27,20 @@ defmodule Unity.Conversion.Gauge do
 
   # screwgauge(g) = (0.06 + 0.013 * g) inches → meters
   @doc "Screw gauge number to diameter in meters."
-  def screwgauge_forward(g), do: (0.06 + 0.013 * g) * @inch
+  def screwgauge_forward(g) do
+    (0.06 + 0.013 * g) * @inch
+  end
 
   @doc "Diameter in meters to screw gauge number."
-  def screwgauge_inverse(m), do: (m / @inch - 0.06) / 0.013
+  def screwgauge_inverse(m) do
+    (m / @inch - 0.06) / 0.013
+  end
 
   # ── Shotgun gauge ───────────────────────────────────────────────
 
   # shotgungauge(ga) = 2 * radius of a sphere whose volume = 1 lb / (ga * leaddensity)
   # Volume of sphere = 4/3 π r³, so r = (3V / 4π)^(1/3)
   # V = pound / (ga * leaddensity)
-  @pound 0.45359237
-  @lead_density 11_340.0
-  @pi :math.pi()
 
   @doc "Shotgun gauge number to bore diameter in meters."
   def shotgungauge_forward(ga) do

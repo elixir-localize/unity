@@ -12,7 +12,8 @@ defmodule Unity.Error do
 
   ### Arguments
 
-  * `error` - an error tuple or string.
+  * `error` - an error tuple or string. Any other value is shown with
+    `inspect/1`.
 
   ### Returns
 
@@ -24,7 +25,7 @@ defmodule Unity.Error do
       "** Unknown unit: \\"frobnicator\\""
 
   """
-  @spec format({:error, String.t()} | String.t()) :: String.t()
+  @spec format(term()) :: String.t()
   def format({:error, message}) when is_binary(message) do
     format(message)
   end
@@ -49,6 +50,10 @@ defmodule Unity.Error do
       true ->
         "** Error: " <> message
     end
+  end
+
+  def format(error) do
+    "** Error: " <> inspect(error)
   end
 
   defp capitalize_first(<<first::utf8, rest::binary>>) do

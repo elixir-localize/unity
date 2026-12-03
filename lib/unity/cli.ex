@@ -26,7 +26,25 @@ defmodule Unity.CLI do
   @version Mix.Project.config()[:version]
 
   @doc """
-  Main entry point for escript execution.
+  Runs the `unity` escript with its command-line arguments.
+
+  Evaluates an expression given as arguments, reads expressions from
+  standard input when it is not a terminal, or starts the interactive
+  session. An error ends the escript with a non-zero exit status.
+
+  ### Arguments
+
+  * `args` is the list of command-line arguments. `--help` describes
+    the options.
+
+  ### Returns
+
+  * `:ok` once the output is written.
+
+  ### Examples
+
+      iex> ExUnit.CaptureIO.capture_io(fn -> Unity.CLI.main(["-1", "10 miles", "km"]) end)
+      "16.09344 kilometers\\n"
 
   """
   @spec main([String.t()]) :: :ok
@@ -37,7 +55,9 @@ defmodule Unity.CLI do
     load_custom_unit_files(options)
 
     # Configure color output
-    if options[:no_color], do: Application.put_env(:unity, :no_color, true)
+    if options[:no_color] do
+      Application.put_env(:unity, :no_color, true)
+    end
 
     dispatch(options, positional)
   end
@@ -55,9 +75,11 @@ defmodule Unity.CLI do
 
     {options, positional, invalid} = parse_options(args)
 
-    if {"--list", nil} in invalid,
-      do: {Keyword.put(options, :list, ""), positional, List.delete(invalid, {"--list", nil})},
-      else: {options, positional, invalid}
+    if {"--list", nil} in invalid do
+      {Keyword.put(options, :list, ""), positional, List.delete(invalid, {"--list", nil})}
+    else
+      {options, positional, invalid}
+    end
   end
 
   defp parse_options(args) do
@@ -107,7 +129,7 @@ defmodule Unity.CLI do
       Keyword.has_key?(options, :list) ->
         show_list(options[:list] || "")
 
-      positional != [] ->
+      match?([_ | _], positional) ->
         run_expression(positional, options)
 
       not Unity.Repl.terminal?() ->
@@ -175,8 +197,7 @@ defmodule Unity.CLI do
     case positional do
       # "units - feet" reads from stdin for the source
       ["-", target] ->
-        source = IO.read(:stdio, :eof) |> String.trim()
-        "#{source} to #{target}"
+        "#{read_source()} to #{target}"
 
       [expr] ->
         expr
@@ -189,6 +210,13 @@ defmodule Unity.CLI do
     end
   end
 
+  defp read_source do
+    case IO.read(:stdio, :eof) do
+      source when is_binary(source) -> String.trim(source)
+      _eof_or_error -> ""
+    end
+  end
+
   defp print_result_or_exit(result, format_options) do
     case Unity.Formatter.format(result, format_options) do
       {:ok, formatted} -> IO.puts(formatted)
@@ -198,16 +226,6 @@ defmodule Unity.CLI do
 
   defp build_format_options(options, input) do
     format = format_from_options(options)
-    opts = [format: format]
-    opts = if input, do: [{:input, input} | opts], else: opts
-    opts = if options[:locale], do: [{:locale, options[:locale]} | opts], else: opts
-    opts = if options[:digits], do: [{:digits, options[:digits]} | opts], else: opts
-    opts = if options[:exponential], do: [{:exponential, true} | opts], else: opts
-
-    opts =
-      if options[:output_format],
-        do: [{:output_format, options[:output_format]} | opts],
-        else: opts
 
     # Reciprocal line: shown by default for :default format, suppressed by
     # --strict or --one-line. A boolean switch is absent from the parsed
@@ -216,7 +234,19 @@ defmodule Unity.CLI do
       format == :default and not Keyword.get(options, :strict, false) and
         not Keyword.get(options, :one_line, false)
 
-    [{:show_reciprocal, show_reciprocal} | opts]
+    given_options =
+      Enum.reject(
+        [
+          input: input,
+          locale: options[:locale],
+          digits: options[:digits],
+          exponential: options[:exponential],
+          output_format: options[:output_format]
+        ],
+        fn {_key, value} -> is_nil(value) or value == false end
+      )
+
+    [{:show_reciprocal, show_reciprocal}, {:format, format} | given_options]
   end
 
   defp show_conformable(unit_name) do
@@ -226,7 +256,7 @@ defmodule Unity.CLI do
           {:ok, category} ->
             by_category = Localize.Unit.known_units_by_category()
             units = Map.get(by_category, category, [])
-            IO.puts(Enum.sort(units) |> Enum.join(", "))
+            IO.puts(Enum.join(Enum.sort(units), ", "))
 
           {:error, exception} ->
             error_exit(Exception.message(exception))
@@ -238,16 +268,19 @@ defmodule Unity.CLI do
   end
 
   defp show_list("") do
-    categories = Localize.Unit.known_categories() |> Enum.sort()
+    categories =
+      Localize.Unit.known_categories()
+      |> Enum.sort()
+
     IO.puts(Enum.join(categories, ", "))
   end
 
   defp show_list(category) do
     by_category = Localize.Unit.known_units_by_category()
 
-    case Map.get(by_category, category) do
-      nil -> error_exit("unknown category: #{inspect(category)}")
-      units -> IO.puts(Enum.sort(units) |> Enum.join(", "))
+    case Map.fetch(by_category, category) do
+      :error -> error_exit("unknown category: #{inspect(category)}")
+      {:ok, units} -> IO.puts(Enum.join(Enum.sort(units), ", "))
     end
   end
 
@@ -275,10 +308,20 @@ defmodule Unity.CLI do
 
   defp build_repl_options(options) do
     repl_options = []
-    repl_options = if options[:quiet], do: [{:quiet, true} | repl_options], else: repl_options
 
     repl_options =
-      if options[:locale], do: [{:locale, options[:locale]} | repl_options], else: repl_options
+      if options[:quiet] do
+        [{:quiet, true} | repl_options]
+      else
+        repl_options
+      end
+
+    repl_options =
+      if options[:locale] do
+        [{:locale, options[:locale]} | repl_options]
+      else
+        repl_options
+      end
 
     repl_options
   end

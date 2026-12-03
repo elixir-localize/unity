@@ -11,8 +11,56 @@ defmodule Unity.Repl do
   @version Mix.Project.config()[:version]
   @shell_history_dir "~/.unity_history"
 
+  # The REPL help text, rendered as markdown by `print_help/0`.
+  @help_md """
+  ## Expression syntax
+
+  | Syntax | Description |
+  |---|---|
+  | `3 meters to feet` | Convert between units |
+  | `60 mph + 10 km/h` | Add compatible units |
+  | `100 kg * 9.8 m/s^2` | Multiply units (also `**`) |
+  | `1\\|3 cup` | Rational numbers |
+  | `0xFF`, `0o77`, `0b1010` | Hex, octal, binary literals |
+  | `1_000_000` | Underscore digit separators |
+  | `let x = 42 km` | Variable binding |
+  | `_`, `_ to feet` | Previous result |
+
+  ## Functions
+
+  - **Unit:** `sqrt`, `cbrt`, `abs`, `round`, `ceil`, `floor`
+  - **Trig:** `sin`, `cos`, `tan`, `asin`, `acos`, `atan`
+  - **Hyperbolic:** `sinh`, `cosh`, `tanh`, `asinh`, `acosh`, `atanh`
+  - **Log:** `ln`, `log`, `log2`, `exp`, `factorial`, `gamma`
+  - **Two-arg:** `atan2`, `hypot`, `gcd`, `lcm`, `min`, `max`, `mod`
+  - **Date/time:** `now()`, `today()`, `datetime("...")`, `unixtime(n)`, `timestamp(dt)`
+  - **Introspection:** `unit_of(expr)`, `value_of(expr)`, `is_dimensionless(expr)`
+  - **Percentages:** `increase_by(val, pct)`, `decrease_by(val, pct)`, `percentage_change(a, b)`
+  - **Assertions:** `assert_eq(a, b)`, `assert_eq(a, b, tolerance)`
+
+  ## Commands
+
+  | Command | Description |
+  |---|---|
+  | `help` | Show this help |
+  | `bindings` | Show current variable bindings |
+  | `list [category]` | List known units |
+  | `search <text>` | Search unit names containing `<text>` |
+  | `conformable <unit>` | List units convertible with `<unit>` |
+  | `info <unit>` | Show unit information |
+  | `locale <id>` | Change display locale (e.g. `locale de`) |
+  | `quit` / `exit` | Exit the REPL |
+  """
+
   @doc """
   Starts the interactive REPL.
+
+  The session reads expressions from the terminal until `quit` or `exit`,
+  so it is started by hand rather than from code that expects a return.
+
+  ### Arguments
+
+  * `options` is a keyword list of options.
 
   ### Options
 
@@ -31,6 +79,12 @@ defmodule Unity.Repl do
   * `:ok` when the session ends.
 
   * `{:error, reason}` when the session's process ends abnormally.
+
+  ### Examples
+
+  From `iex -S mix`:
+
+      iex> Unity.Repl.start(locale: "de", quiet: true)
 
   """
   @spec start(keyword()) :: :ok | {:error, term()}
@@ -80,10 +134,13 @@ defmodule Unity.Repl do
   # directory so REPL history is persisted across sessions and kept separate
   # from the standard Erlang/IEx shell history.
   defp configure_shell_history(options) do
+    history_file = Keyword.get(options, :history_file, @shell_history_dir)
+
     history_dir =
-      case Keyword.get(options, :history_file, @shell_history_dir) do
-        nil -> nil
-        path -> resolve_history_path(path)
+      if is_nil(history_file) do
+        nil
+      else
+        resolve_history_path(history_file)
       end
 
     if history_dir do
@@ -132,9 +189,7 @@ defmodule Unity.Repl do
   defp run_repl(options) do
     quiet = Keyword.get(options, :quiet, false)
 
-    if locale = Keyword.get(options, :locale) do
-      Localize.put_locale(locale)
-    end
+    set_initial_locale(Keyword.get(options, :locale))
 
     unless quiet do
       banner = "**Unity v#{@version}** — type `help` for commands, `quit` to exit"
@@ -142,6 +197,20 @@ defmodule Unity.Repl do
     end
 
     loop(%{})
+  end
+
+  defp set_initial_locale(nil) do
+    :ok
+  end
+
+  defp set_initial_locale(locale) do
+    case Localize.put_locale(locale) do
+      {:ok, _language_tag} ->
+        :ok
+
+      {:error, exception} ->
+        IO.puts(Unity.Repl.Color.error(Unity.Error.format(Exception.message(exception))))
+    end
   end
 
   # Returns true when we have a real terminal but no interactive shell (iex)
@@ -250,9 +319,6 @@ defmodule Unity.Repl do
     {:continue, environment}
   end
 
-  # Dialyzer's success typing cannot trace {:decomposed, _} through the
-  # eval chain, but it is a valid runtime return from mixed-unit conversions.
-  @dialyzer {:nowarn_function, handle_input: 2}
   defp handle_input(input, environment) do
     case Unity.eval(input, environment) do
       {:ok, result, environment} ->
@@ -362,54 +428,14 @@ defmodule Unity.Repl do
     IO.puts(Unity.Repl.Markdown.render(md))
   end
 
-  # ── Help ──
-
-  @help_md """
-  ## Expression syntax
-
-  | Syntax | Description |
-  |---|---|
-  | `3 meters to feet` | Convert between units |
-  | `60 mph + 10 km/h` | Add compatible units |
-  | `100 kg * 9.8 m/s^2` | Multiply units (also `**`) |
-  | `1\\|3 cup` | Rational numbers |
-  | `0xFF`, `0o77`, `0b1010` | Hex, octal, binary literals |
-  | `1_000_000` | Underscore digit separators |
-  | `let x = 42 km` | Variable binding |
-  | `_`, `_ to feet` | Previous result |
-
-  ## Functions
-
-  - **Unit:** `sqrt`, `cbrt`, `abs`, `round`, `ceil`, `floor`
-  - **Trig:** `sin`, `cos`, `tan`, `asin`, `acos`, `atan`
-  - **Hyperbolic:** `sinh`, `cosh`, `tanh`, `asinh`, `acosh`, `atanh`
-  - **Log:** `ln`, `log`, `log2`, `exp`, `factorial`, `gamma`
-  - **Two-arg:** `atan2`, `hypot`, `gcd`, `lcm`, `min`, `max`, `mod`
-  - **Date/time:** `now()`, `today()`, `datetime("...")`, `unixtime(n)`, `timestamp(dt)`
-  - **Introspection:** `unit_of(expr)`, `value_of(expr)`, `is_dimensionless(expr)`
-  - **Percentages:** `increase_by(val, pct)`, `decrease_by(val, pct)`, `percentage_change(a, b)`
-  - **Assertions:** `assert_eq(a, b)`, `assert_eq(a, b, tolerance)`
-
-  ## Commands
-
-  | Command | Description |
-  |---|---|
-  | `help` | Show this help |
-  | `bindings` | Show current variable bindings |
-  | `list [category]` | List known units |
-  | `search <text>` | Search unit names containing `<text>` |
-  | `conformable <unit>` | List units convertible with `<unit>` |
-  | `info <unit>` | Show unit information |
-  | `locale <id>` | Change display locale (e.g. `locale de`) |
-  | `quit` / `exit` | Exit the REPL |
-  """
-
   defp print_help do
     IO.puts(Unity.Repl.Markdown.render(@help_md))
   end
 
   defp list_units("") do
-    categories = Localize.Unit.known_categories() |> Enum.sort()
+    categories =
+      Localize.Unit.known_categories()
+      |> Enum.sort()
 
     md = """
     **Unit categories:** #{Enum.map_join(categories, ", ", &"`#{&1}`")}
@@ -423,14 +449,18 @@ defmodule Unity.Repl do
   defp list_units(category) do
     by_category = Localize.Unit.known_units_by_category()
 
-    case Map.get(by_category, category) do
-      nil ->
+    case Map.fetch(by_category, category) do
+      :error ->
         IO.puts(
           Unity.Repl.Color.error(Unity.Error.format("unknown category: #{inspect(category)}"))
         )
 
-      units ->
-        units_str = units |> Enum.sort() |> Enum.map_join(", ", &"`#{&1}`")
+      {:ok, units} ->
+        units_str =
+          units
+          |> Enum.sort()
+          |> Enum.map_join(", ", &"`#{&1}`")
+
         IO.puts(Unity.Repl.Markdown.render("**#{category}:** #{units_str}"))
     end
   end
@@ -442,7 +472,12 @@ defmodule Unity.Repl do
           {:ok, category} ->
             by_category = Localize.Unit.known_units_by_category()
             units = Map.get(by_category, category, [])
-            md = units |> Enum.sort() |> Enum.map_join(", ", &"`#{&1}`")
+
+            md =
+              units
+              |> Enum.sort()
+              |> Enum.map_join(", ", &"`#{&1}`")
+
             IO.puts(Unity.Repl.Markdown.render(md))
 
           {:error, exception} ->
@@ -495,26 +530,39 @@ defmodule Unity.Repl do
     by_category = Localize.Unit.known_units_by_category()
     conformable = Map.get(by_category, category, []) -- [cldr_name]
 
-    sections = [
-      "## `#{cldr_name}` *(#{category})*"
-    ]
-
     sections =
-      if aliases != [] do
-        sections ++ ["**Aliases:** #{Enum.map_join(aliases, ", ", &"`#{&1}`")}"]
-      else
-        sections
-      end
-
-    sections =
-      if conformable != [] do
-        display = conformable |> Enum.sort() |> Enum.take(10)
-        suffix = if length(conformable) > 10, do: ", *…*", else: ""
-        sections ++ ["**Conformable:** #{Enum.map_join(display, ", ", &"`#{&1}`")}#{suffix}"]
-      else
-        sections
-      end
+      ["## `#{cldr_name}` *(#{category})*"] ++
+        aliases_section(aliases) ++ conformable_section(conformable)
 
     Enum.join(sections, "\n\n")
+  end
+
+  defp aliases_section([]) do
+    []
+  end
+
+  defp aliases_section(aliases) do
+    ["**Aliases:** #{Enum.map_join(aliases, ", ", &"`#{&1}`")}"]
+  end
+
+  defp conformable_section([]) do
+    []
+  end
+
+  defp conformable_section(conformable) do
+    {display, rest} =
+      conformable
+      |> Enum.sort()
+      |> Enum.split(10)
+
+    ["**Conformable:** #{Enum.map_join(display, ", ", &"`#{&1}`")}#{more_marker(rest)}"]
+  end
+
+  defp more_marker([]) do
+    ""
+  end
+
+  defp more_marker([_ | _]) do
+    ", *…*"
   end
 end

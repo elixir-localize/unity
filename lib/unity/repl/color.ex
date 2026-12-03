@@ -41,28 +41,68 @@ defmodule Unity.Repl.Color do
   @doc "Wraps text in ANSI codes if coloring is enabled."
   @spec wrap(String.t(), String.t()) :: String.t()
   def wrap(text, code) do
-    if enabled?(), do: code <> text <> @reset, else: text
+    if enabled?() do
+      code <> text <> @reset
+    else
+      text
+    end
   end
 
-  def bold(text), do: wrap(text, @bold)
-  def dim(text), do: wrap(text, @dim)
-  def italic(text), do: wrap(text, @italic)
-  def red(text), do: wrap(text, @red)
-  def green(text), do: wrap(text, @green)
-  def yellow(text), do: wrap(text, @yellow)
-  def blue(text), do: wrap(text, @blue)
-  def magenta(text), do: wrap(text, @magenta)
-  def cyan(text), do: wrap(text, @cyan)
-  def bright_cyan(text), do: wrap(text, @bright_cyan)
-  def bright_yellow(text), do: wrap(text, @bright_yellow)
+  def bold(text) do
+    wrap(text, @bold)
+  end
+
+  def dim(text) do
+    wrap(text, @dim)
+  end
+
+  def italic(text) do
+    wrap(text, @italic)
+  end
+
+  def red(text) do
+    wrap(text, @red)
+  end
+
+  def green(text) do
+    wrap(text, @green)
+  end
+
+  def yellow(text) do
+    wrap(text, @yellow)
+  end
+
+  def blue(text) do
+    wrap(text, @blue)
+  end
+
+  def magenta(text) do
+    wrap(text, @magenta)
+  end
+
+  def cyan(text) do
+    wrap(text, @cyan)
+  end
+
+  def bright_cyan(text) do
+    wrap(text, @bright_cyan)
+  end
+
+  def bright_yellow(text) do
+    wrap(text, @bright_yellow)
+  end
 
   @doc "Format an error message with red bold prefix."
   @spec error(String.t()) :: String.t()
-  def error(message), do: wrap("error: ", @red <> @bold) <> message
+  def error(message) do
+    wrap("error: ", @red <> @bold) <> message
+  end
 
   @doc "Format an info status with cyan bold prefix."
   @spec info(String.t()) :: String.t()
-  def info(message), do: wrap("info: ", @cyan <> @bold) <> message
+  def info(message) do
+    wrap("info: ", @cyan <> @bold) <> message
+  end
 
   @doc """
   Colorize a formatted result string by tokenizing into number/unit/separator parts.

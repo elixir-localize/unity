@@ -44,8 +44,50 @@ defmodule Unity.GnuUnitsImporter.Registrar do
   @existing_conversions Localize.Unit.Data.conversions()
   @valid_name_pattern ~r/^[a-z][a-z0-9_-]*$/
 
+  # Maps well-known compound base units to descriptive category names.
+  # These are standard SI derived quantities that don't have CLDR categories.
+  @derived_categories %{
+    "square-meter-per-square-second-kelvin" => "specific-heat",
+    "kilogram-per-square-meter" => "areal-density",
+    "cubic-meter-per-second" => "volume-flow-rate",
+    "kilogram-meter-per-cubic-second-kelvin" => "thermal-conductivity",
+    "square-meter-ampere" => "magnetic-moment",
+    "candela-steradian-per-square-meter" => "luminance",
+    "meter-per-kilogram" => "specific-length",
+    "per-meter" => "wave-number",
+    "kilogram-per-meter" => "linear-density",
+    "kilogram-square-meter-per-square-second-kelvin" => "heat-capacity",
+    "cubic-second-kelvin-per-kilogram" => "thermal-resistance",
+    "second-per-meter" => "slowness",
+    "kilogram-per-meter-second" => "dynamic-viscosity",
+    "kilogram-per-cubic-second" => "radiant-flux-density",
+    "square-meter-per-second" => "kinematic-viscosity",
+    "kilogram-square-meter-per-second" => "angular-momentum",
+    "kilogram-per-square-second" => "surface-tension",
+    "kilogram-meter-per-second" => "momentum",
+    "candela-second-steradian" => "luminous-energy",
+    "candela-steradian" => "luminous-flux",
+    "candela-second-steradian-per-square-meter" => "luminous-exposure",
+    "per-cubic-meter" => "number-density",
+    "kilogram-square-meter-per-square-second-kelvin-mole" => "molar-heat-capacity",
+    "kilogram-per-cubic-second-kelvin" => "heat-transfer-coefficient",
+    "bit-per-second" => "data-rate",
+    "per-mole" => "molar-inverse",
+    "per-square-meter" => "areal-number-density",
+    "cubic-meter-per-mole" => "molar-volume",
+    "kilogram-per-square-meter-second" => "mass-flux",
+    "kilogram-per-second" => "mass-flow-rate",
+    "per-kelvin" => "thermal-expansion",
+    "per-square-second" => "angular-acceleration",
+    "kilogram-per-pow4-meter-second" => "spectral-viscosity",
+    "pow6-meter" => "pow6-length",
+    "pow8-meter" => "pow8-length",
+    "pow4-meter" => "pow4-length"
+  }
+
   @doc """
-  Registers all resolved definitions via `Localize.Unit.define_unit/2`.
+  Registers all resolved definitions in Localize's custom unit registry,
+  in one batch.
 
   ### Arguments
 
@@ -53,7 +95,12 @@ defmodule Unity.GnuUnitsImporter.Registrar do
 
   ### Returns
 
-  * `%{imported: count, skipped: count, errors: [{name, reason}]}`
+  * `%{imported: count, skipped: count, errors: [{name, reason}]}`.
+
+  ### Examples
+
+      iex> Unity.GnuUnitsImporter.Registrar.register_all(%{"smoot" => {1.7018, %{"m" => 1}}})
+      %{imported: 1, skipped: 0, errors: []}
 
   """
   @spec register_all(%{String.t() => {float(), map()}}) :: %{
@@ -75,13 +122,45 @@ defmodule Unity.GnuUnitsImporter.Registrar do
 
     # Register all valid definitions in a single persistent_term update
     # to avoid accumulating intermediate literal areas in memory.
-    {:ok, count} = Localize.Unit.CustomRegistry.register_batch(valid_defs)
-    %{imported: count, skipped: map_size(resolved) - count, errors: Enum.reverse(errors)}
+    case Localize.Unit.CustomRegistry.register_batch(valid_defs) do
+      {:ok, count} ->
+        %{imported: count, skipped: map_size(resolved) - count, errors: Enum.reverse(errors)}
+
+      {:error, exception} ->
+        batch_error = {"(all definitions)", Exception.message(exception)}
+        %{imported: 0, skipped: map_size(resolved), errors: Enum.reverse([batch_error | errors])}
+    end
   end
 
   @doc """
   Converts resolved definitions into a list of definition maps suitable
   for `Localize.Unit.load_custom_units/1`.
+
+  A definition that cannot be registered (a CLDR name, an invalid name,
+  a dimension with no CLDR base unit) is left out.
+
+  ### Arguments
+
+  * `resolved` — map of `name => {factor, dimensions}` from the resolver.
+
+  ### Returns
+
+  * a list of definition maps, sorted by name.
+
+  ### Examples
+
+      iex> Unity.GnuUnitsImporter.Registrar.to_definition_list(%{"smoot" => {1.7018, %{"m" => 1}}})
+      [
+        %{
+          unit: "smoot",
+          base_unit: "meter",
+          factor: 1.7018,
+          category: "length",
+          display: %{
+            en: %{long: %{one: "{0} smoot", other: "{0} smoots", display_name: "smoots"}}
+          }
+        }
+      ]
 
   """
   @spec to_definition_list(%{String.t() => {float(), map()}}) :: [map()]
@@ -109,6 +188,14 @@ defmodule Unity.GnuUnitsImporter.Registrar do
   ### Returns
 
   * A map of `%{String.t() => number()}`.
+
+  ### Examples
+
+      iex> Unity.GnuUnitsImporter.Registrar.constants(%{
+      ...>   "dozen" => {12.0, %{}},
+      ...>   "foot" => {0.3048, %{"m" => 1}}
+      ...> })
+      %{"dozen" => 12.0}
 
   """
   @spec constants(%{String.t() => {float(), map()}}) :: %{String.t() => number()}
@@ -207,47 +294,6 @@ defmodule Unity.GnuUnitsImporter.Registrar do
       "#{power_prefix}#{cldr_name}"
     end
   end
-
-  # Maps well-known compound base units to descriptive category names.
-  # These are standard SI derived quantities that don't have CLDR categories.
-  @derived_categories %{
-    "square-meter-per-square-second-kelvin" => "specific-heat",
-    "kilogram-per-square-meter" => "areal-density",
-    "cubic-meter-per-second" => "volume-flow-rate",
-    "kilogram-meter-per-cubic-second-kelvin" => "thermal-conductivity",
-    "square-meter-ampere" => "magnetic-moment",
-    "candela-steradian-per-square-meter" => "luminance",
-    "meter-per-kilogram" => "specific-length",
-    "per-meter" => "wave-number",
-    "kilogram-per-meter" => "linear-density",
-    "kilogram-square-meter-per-square-second-kelvin" => "heat-capacity",
-    "cubic-second-kelvin-per-kilogram" => "thermal-resistance",
-    "second-per-meter" => "slowness",
-    "kilogram-per-meter-second" => "dynamic-viscosity",
-    "kilogram-per-cubic-second" => "radiant-flux-density",
-    "square-meter-per-second" => "kinematic-viscosity",
-    "kilogram-square-meter-per-second" => "angular-momentum",
-    "kilogram-per-square-second" => "surface-tension",
-    "kilogram-meter-per-second" => "momentum",
-    "candela-second-steradian" => "luminous-energy",
-    "candela-steradian" => "luminous-flux",
-    "candela-second-steradian-per-square-meter" => "luminous-exposure",
-    "per-cubic-meter" => "number-density",
-    "kilogram-square-meter-per-square-second-kelvin-mole" => "molar-heat-capacity",
-    "kilogram-per-cubic-second-kelvin" => "heat-transfer-coefficient",
-    "bit-per-second" => "data-rate",
-    "per-mole" => "molar-inverse",
-    "per-square-meter" => "areal-number-density",
-    "cubic-meter-per-mole" => "molar-volume",
-    "kilogram-per-square-meter-second" => "mass-flux",
-    "kilogram-per-second" => "mass-flow-rate",
-    "per-kelvin" => "thermal-expansion",
-    "per-square-second" => "angular-acceleration",
-    "kilogram-per-pow4-meter-second" => "spectral-viscosity",
-    "pow6-meter" => "pow6-length",
-    "pow8-meter" => "pow8-length",
-    "pow4-meter" => "pow4-length"
-  }
 
   defp lookup_category(base_unit) do
     category =

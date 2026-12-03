@@ -10,7 +10,9 @@ defmodule Unity.Repl.MarkdownTest do
 
   alias Unity.Repl.Markdown
 
-  defp spaces(count), do: String.duplicate(" ", count)
+  defp spaces(count) do
+    String.duplicate(" ", count)
+  end
 
   test "a table is laid out in columns, without its separator row" do
     markdown = """

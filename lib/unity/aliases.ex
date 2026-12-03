@@ -384,7 +384,9 @@ defmodule Unity.Aliases do
 
   """
   @spec suggest(String.t(), keyword()) :: [{String.t(), float()}]
-  def suggest(name, options \\ []) do
+  def suggest(name, options \\ [])
+
+  def suggest(name, options) when is_binary(name) and is_list(options) do
     max_results = Keyword.get(options, :max_results, 5)
     threshold = Keyword.get(options, :threshold, 0.7)
 
@@ -403,6 +405,10 @@ defmodule Unity.Aliases do
     end)
     |> Enum.sort_by(fn {cldr_name, distance} -> {-distance, cldr_name} end)
     |> Enum.take(max_results)
+  end
+
+  def suggest(_name, _options) do
+    []
   end
 
   defp resolve_to_cldr(name) do
