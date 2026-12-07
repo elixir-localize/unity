@@ -1,6 +1,6 @@
 # Changelog
 
-## v1.3.0 (Unreleased)
+## v1.3.0 (2026-12-07)
 
 ### Bug Fixes
 
