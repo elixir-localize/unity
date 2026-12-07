@@ -110,6 +110,15 @@ jobs:
           mix escript.build
           test "$(./unity -1 "10 miles" "km")" = "16.09344 kilometers"
 
+      # The package has no optional dependencies today. This step compiles
+      # it as an application without them would, so one added later is
+      # checked from the start.
+      - name: Compile without optional dependencies (warnings as errors)
+        if: matrix.lint
+        env:
+          MIX_ENV: prod
+        run: mix compile --no-optional-deps --warnings-as-errors
+
       - name: Restore PLT cache
         if: matrix.lint
         uses: actions/cache@v6
