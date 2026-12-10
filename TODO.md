@@ -4,6 +4,8 @@ Work planned for unity, the library, its REPL and its command-line escript.
 
 ## Open
 
+* [ ] **Compute plain numbers past the float range as Localize computes units** — `1.0e300 * 1.0e300` reports "undefined or out of range" because `Unity.Interpreter` multiplies floats, while `1.0e300 m * 1.0e300 m` gives `1E+600` square meters on Localize 1.13.1, which returns a `Decimal` there. Both should give the same answer.
+
 * [ ] **Format the forward value with `-e` and `-o`** — the default and verbose formats apply them only to the reciprocal line. `-o` hands its format to `:io_lib.format/2`, so `%g` keeps trailing zeros.
 
 * [ ] **Make the command line's error paths testable** — `Unity.CLI` halts the VM on an error, so no test can exercise an error path in process.
