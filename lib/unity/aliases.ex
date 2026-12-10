@@ -329,8 +329,8 @@ defmodule Unity.Aliases do
   @doc """
   Returns the CLDR base unit names.
 
-  These are the names `Localize.Unit` enumerates by category. Aliases, derived
-  plurals and SI-prefixed forms such as `kilometer` are not among them; use
+  These are the names `Localize.Unit` enumerates by category. Aliases and
+  derived plurals such as `kilometers` are not among them; use
   `known_aliases/0` for the alias table, or `resolve/1` to resolve an arbitrary
   spelling.
 
@@ -343,7 +343,7 @@ defmodule Unity.Aliases do
       iex> "meter" in Unity.Aliases.all_known_names()
       true
 
-      iex> "kilometer" in Unity.Aliases.all_known_names()
+      iex> "kilometers" in Unity.Aliases.all_known_names()
       false
 
   """

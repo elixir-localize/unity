@@ -366,7 +366,20 @@ defmodule Unity.InterpreterTest do
       assert eval_error("0 ^ -1") =~ "undefined or out of range"
       assert eval_error("10 ^ 400") =~ "undefined or out of range"
       assert eval_error("1.0e300 * 1.0e300") =~ "undefined or out of range"
-      assert eval_error("1.0e300 m * 1.0e300 m") =~ "undefined or out of range"
+    end
+
+    # Localize before 1.13.1 raises for a unit product past the float range,
+    # which reads as out of range. Localize 1.13.1 returns it as a Decimal.
+    test "a unit product past the float range" do
+      {:ok, ast} = Parser.parse("1.0e300 m * 1.0e300 m")
+
+      case Interpreter.eval(ast, %{}) do
+        {:ok, %Localize.Unit{name: "square-meter", value: value}, _environment} ->
+          assert Decimal.eq?(value, Decimal.new("1E+600"))
+
+        {:error, message} ->
+          assert message =~ "undefined or out of range"
+      end
     end
 
     test "zero divisors" do
