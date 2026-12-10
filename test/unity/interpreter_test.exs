@@ -368,8 +368,8 @@ defmodule Unity.InterpreterTest do
       assert eval_error("1.0e300 * 1.0e300") =~ "undefined or out of range"
     end
 
-    # Localize before 1.13.1 raises for a unit product past the float range,
-    # which reads as out of range. Localize 1.13.1 returns it as a Decimal.
+    # Localize before 1.14.0 raises for a unit product past the float range,
+    # which reads as out of range. Localize 1.14.0 returns it as a Decimal.
     test "a unit product past the float range" do
       {:ok, ast} = Parser.parse("1.0e300 m * 1.0e300 m")
 
