@@ -25,7 +25,7 @@ Start it from `iex -S mix`:
 
 ```text
 iex> Unity.Repl.start()
-Unity v1.3.0 — type help for commands, quit to exit
+Unity v1.4.0 — type help for commands, quit to exit
 
 > 3 meters to feet
 9.84252 feet
@@ -81,7 +81,7 @@ Multiplication and division create compound units:
 
 ```text
 > 100 kg * 9.8 m/s^2
-980 kilogram-meter-per-square-second
+980 kilogram-meters per square second
 
 > 100 miles / 2 hours
 50 miles per hour
@@ -91,14 +91,14 @@ Juxtaposition (space between factors) is implicit multiplication with higher pre
 
 ```text
 > kg m / s^2
-1 kilogram-meter-per-square-second
+1 kilogram-meter per square second
 ```
 
 ### Number formats
 
 ```text
 > 1|3 cup to mL
-78.862746 milliliters
+78.862745 milliliters
 
 > 0xFF
 255
@@ -426,7 +426,7 @@ Imported functions work both as function calls and as unit conversions:
 212 degrees Fahrenheit
 
 > dbm(0)
-0.001 kilogram-square-meter-per-cubic-second
+0.001 kilogram-square meters per cubic second
 
 > wiregauge(12)
 0.002053 meters
@@ -462,10 +462,12 @@ iex> Localize.Unit.load_custom_units("priv/gnu_units.exs")
 {:ok, 2441}
 ```
 
+The file is Elixir code that runs when it is loaded, so load only files you trust. For that reason Localize refuses to load one in the `:prod` environment, a release included, until your application sets `config :localize, allow_runtime_unit_files: true` in `config/runtime.exs`. The escript sets it already.
+
 The CLI supports loading via the `-f` flag:
 
 ```bash
-./unity -f priv/gnu_units.exs "3 furlongs to meters"
+./unity -f priv/gnu_units.exs "3 smoots to meters"
 ```
 
 ## Localization

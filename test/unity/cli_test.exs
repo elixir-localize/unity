@@ -10,7 +10,8 @@ defmodule Unity.CLITest do
 
   """
 
-  use ExUnit.Case, async: true
+  # Not async: capturing standard error captures it for the whole VM.
+  use ExUnit.Case, async: false
 
   import ExUnit.CaptureIO
 
@@ -46,6 +47,25 @@ defmodule Unity.CLITest do
 
     assert "foot" in String.split(String.trim(units), ", ")
     assert "meter" in String.split(String.trim(units), ", ")
+  end
+
+  # Localize loads a unit file freely outside `:prod`; CI runs `-f` through
+  # the escript, which is built in `:prod`.
+  @tag :tmp_dir
+  test "-f and --file load a unit definitions file", %{tmp_dir: tmp_dir} do
+    for {switch, unit} <- [{"-f", "clishortunit"}, {"--file", "clilongunit"}] do
+      path = Path.join(tmp_dir, "#{unit}.exs")
+      definition = %{unit: unit, base_unit: "meter", factor: 2.5, category: "length"}
+      File.write!(path, inspect([definition]))
+
+      message =
+        capture_io(:stderr, fn ->
+          assert capture_io(fn -> Unity.CLI.main(["-1", switch, path, "4 #{unit}", "meters"]) end) ==
+                   "10 meters\n"
+        end)
+
+      assert message == "Loaded 1 custom unit(s) from #{path}\n"
+    end
   end
 
   test "with no expression and no terminal, each line of standard input is evaluated" do

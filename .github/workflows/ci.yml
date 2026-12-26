@@ -48,15 +48,15 @@ jobs:
           - elixir: "1.19.7-otp-27"
             otp: "27.3.4.21"
           - elixir: "1.19.7-otp-28"
-            otp: "28.5.0.10"
+            otp: "28.5.0.11"
 
           # Elixir 1.20 — supports OTP 27–29
           - elixir: "1.20.5-otp-27"
             otp: "27.3.4.21"
           - elixir: "1.20.5-otp-28"
-            otp: "28.5.0.10"
+            otp: "28.5.0.11"
           - elixir: "1.20.5-otp-29"
-            otp: "29.2"
+            otp: "29.2.1"
             lint: true
 
     steps:
@@ -105,7 +105,9 @@ jobs:
       # The escript is built in `prod`, as `mix escript.install hex unity`
       # builds it, and must read Localize's data from inside itself. Mix
       # carries an application's `priv` in an escript from Elixir 1.18
-      # (`include_priv_for`), so the escript is not built on 1.17.
+      # (`include_priv_for`), so the escript is not built on 1.17. Localize
+      # refuses a unit file in `prod` unless configured to load it, so only
+      # the escript shows that `-f` works.
       - name: Build and run the escript
         if: ${{ !startsWith(matrix.elixir, '1.17') }}
         env:
@@ -113,6 +115,8 @@ jobs:
         run: |
           mix escript.build
           test "$(./unity -1 "10 miles" "km")" = "16.09344 kilometers"
+          echo '[%{unit: "smoot", base_unit: "meter", factor: 1.7018, category: "length"}]' > "$RUNNER_TEMP/units.exs"
+          test "$(./unity -1 -f "$RUNNER_TEMP/units.exs" "10 smoot" "meters")" = "17.018 meters"
 
       # The package has no optional dependencies today. This step compiles
       # it as an application without them would, so one added later is
@@ -159,7 +163,7 @@ jobs:
         uses: erlef/setup-beam@v1
         with:
           elixir-version: "1.20.5-otp-29"
-          otp-version: "29.2"
+          otp-version: "29.2.1"
 
       - name: Resolve dependencies afresh
         run: |

@@ -43,10 +43,10 @@ A session in the REPL or the escript:
 9.84252 feet
 
 > 100 kg * 9.8 m/s^2
-980 kilogram-meter-per-square-second
+980 kilogram-meters per square second
 
 > 1|3 cup to mL
-78.862746 milliliters
+78.862745 milliliters
 
 > 3.756 hours to h;min;s
 3 hours, 45 minutes, 21.6 seconds

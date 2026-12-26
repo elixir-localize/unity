@@ -31,10 +31,12 @@ iex> Localize.Unit.load_custom_units("priv/gnu_units.exs")
 {:ok, 2441}
 ```
 
+The file is Elixir code that runs when it is loaded, so load only files you trust. For that reason Localize refuses to load one in the `:prod` environment, a release included, until your application sets `config :localize, allow_runtime_unit_files: true` in `config/runtime.exs`. The escript sets it already.
+
 The CLI also supports loading via the `-f` flag:
 
 ```bash
-unity -f priv/gnu_units.exs "3 furlongs to meters"
+unity -f priv/gnu_units.exs "3 smoots to meters"
 ```
 
 ## What gets imported

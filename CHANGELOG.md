@@ -1,10 +1,14 @@
 # Changelog
 
-## v1.4.0 (Unreleased)
+## v1.4.0 (2026-12-27)
 
 ### Enhancements
 
 * `cc` is the cubic centimeter, as GNU `units` has it: `250 cc to mL` answers 250 milliliters.
+
+### Bug Fixes
+
+* The escript's `-f` loads a unit definitions file, where Localize refused every file in the `:prod` build the escript is.
 
 ## v1.3.0 (2026-12-07)
 
