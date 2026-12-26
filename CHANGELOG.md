@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.4.0 (Unreleased)
+
+### Enhancements
+
+* `cc` is the cubic centimeter, as GNU `units` has it: `250 cc to mL` answers 250 milliliters.
+
 ## v1.3.0 (2026-12-07)
 
 ### Bug Fixes

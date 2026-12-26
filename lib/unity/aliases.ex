@@ -95,6 +95,7 @@ defmodule Unity.Aliases do
     "cl" => "centiliter",
     "kL" => "kiloliter",
     "kl" => "kiloliter",
+    "cc" => "cubic-centimeter",
     "gal" => "gallon",
     "qt" => "quart",
     "pt" => "pint",

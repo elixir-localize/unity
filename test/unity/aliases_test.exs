@@ -8,6 +8,14 @@ defmodule Unity.AliasesTest do
   alias Unity.Aliases
   alias Unity.Aliases.Plural
 
+  describe "resolve/1" do
+    test "reads `cc` as the cubic centimeter" do
+      assert Aliases.resolve("cc") == {:ok, "cubic-centimeter"}
+      assert {:ok, result, _environment} = Unity.eval("250 cc to mL")
+      assert Unity.format!(result) == "250 milliliters"
+    end
+  end
+
   describe "plural resolution" do
     test "resolves the plural of every calendar unit" do
       # `months` was the reported gap: `month` resolved, `months` did not.
