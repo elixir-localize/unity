@@ -37,6 +37,8 @@ This document describes how `Unity` (the Elixir library) compares with the [GNU 
 
 * **Negative exponents**. `s^-2` and `s^(-2)` both work.
 
+* **Exponents of a quantity**. An exponent belongs to the unit it follows, so `9 m^2` is 9 square meters. In parentheses the whole quantity is raised: `(3 m)^2` is 9 square meters.
+
 * **Hex, octal, and binary literals**. `0xFF`, `0o77`, `0b1010` for hexadecimal, octal, and binary number entry.
 
 * **Underscore digit separators**. `1_000_000`, `0xFF_FF` for readable large numbers. Underscores are stripped during parsing.

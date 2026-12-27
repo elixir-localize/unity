@@ -94,6 +94,19 @@ Juxtaposition (space between factors) is implicit multiplication with higher pre
 1 kilogram-meter per square second
 ```
 
+An exponent belongs to the unit it follows. Put the quantity in parentheses to raise its number too:
+
+```text
+> 3 m^2
+3 square meters
+
+> (3 m)^2
+9 square meters
+
+> (10 m/s)^2
+100 square meters per square second
+```
+
 ### Number formats
 
 ```text

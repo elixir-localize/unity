@@ -78,6 +78,47 @@ defmodule Unity.InterpreterTest do
     end
   end
 
+  describe "conversion to a unit expression" do
+    test "multiplies and divides as an evaluated expression does" do
+      for {input, name} <- [
+            {"5 kg*m/s to m/s*kg", "kilogram-meter-per-second"},
+            {"5 kg*m/s to m/(s/kg)", "kilogram-meter-per-second"},
+            {"5 m/s/kg to m/s/kg", "meter-per-kilogram-second"},
+            {"5 J to kg*(m/s)^2", "kilogram-square-meter-per-square-second"},
+            {"5 J to kg*m^2/s^2", "kilogram-square-meter-per-square-second"},
+            {"5 m^3 to m*m^2", "cubic-meter"},
+            {"5 m to m^1", "meter"},
+            {"5 / s to s^-1", "per-second"},
+            {"5 / s to 1/s", "per-second"}
+          ] do
+        {result, _env} = eval!(input)
+        assert {input, result.name} == {input, name}
+        assert_in_delta result.value, 5, 1.0e-9, input
+      end
+    end
+
+    test "keeps units of one kind as they are written" do
+      {result, _env} = eval!("1 m^2 to m*ft")
+      assert result.name == "foot-meter"
+      assert_in_delta result.value, 3.28084, 0.00001
+    end
+
+    test "a power of a compound unit name raises all of it" do
+      {result, _env} = eval!("1 (m/s)^2 to mph^2")
+      assert result.name == "square-mile-per-square-hour"
+      assert_in_delta result.value, 5.00396, 0.0001
+    end
+
+    test "a target that names no unit returns an error" do
+      assert eval_error("5 m to 1") =~ "must name a unit"
+      assert eval_error("5 m to m^0") =~ "must name a unit"
+      assert eval_error("5 m to 2 ft") =~ "cannot resolve"
+      assert eval_error("5 m to m^0.5") =~ "non-integer exponents"
+      assert eval_error("5 m to blarg^2") =~ "unknown unit"
+      assert eval_error("5 m to liter-per-100-kilometer^2") =~ "cannot convert to a power"
+    end
+  end
+
   describe "addition" do
     test "adds compatible units" do
       {result, _env} = eval!("3.5 km + 500 m")
@@ -123,6 +164,12 @@ defmodule Unity.InterpreterTest do
       assert_in_delta result.value, 980, 0.001
     end
 
+    test "cancels units of one kind across a rate" do
+      {result, _env} = eval!("60 mile-per-hour * 30 min")
+      assert result.name == "mile"
+      assert_in_delta result.value, 30, 1.0e-9
+    end
+
     test "multiplies bare numbers" do
       {result, _env} = eval!("6 * 7")
       assert result == 42
@@ -159,6 +206,59 @@ defmodule Unity.InterpreterTest do
       {result, _env} = eval!("27 m^3")
       assert result.name == "cubic-meter"
       assert result.value == 27
+    end
+
+    test "an exponent after a quantity belongs to its unit" do
+      for {input, value, name} <- [
+            {"4 m^-1", 4, "per-meter"},
+            {"4 m^1", 4, "meter"},
+            {"5 m^4", 5, "pow4-meter"},
+            {"5 m^(1+1)", 5, "square-meter"},
+            {"5 mph^2", 5, "square-mile-per-square-hour"}
+          ] do
+        {result, _env} = eval!(input)
+        assert {input, result.value, result.name} == {input, value, name}
+      end
+
+      assert {5, _env} = eval!("5 m^0")
+    end
+
+    test "a quantity in parentheses is raised with its value" do
+      for {input, value, name} <- [
+            {"(3 m)^1", 3, "meter"},
+            {"(3 m)^2", 9, "square-meter"},
+            {"(3 m)**2", 9, "square-meter"},
+            {"2 (3 m)^2", 18, "square-meter"},
+            {"(2 m)^3", 8, "cubic-meter"},
+            {"(2 m)^5", 32, "pow5-meter"},
+            {"(2 m)^-1", 0.5, "per-meter"},
+            {"(2 m)^-2", 0.25, "per-square-meter"},
+            {"(3 m^2)^2", 9, "pow4-meter"},
+            {"(10 m/s)^2", 100, "square-meter-per-square-second"},
+            {"(10 m/s)^-2", 0.01, "square-second-per-square-meter"}
+          ] do
+        {result, _env} = eval!(input)
+        assert {input, result.name} == {input, name}
+        assert_in_delta result.value, value, 1.0e-9, input
+      end
+
+      assert {1, _env} = eval!("(3 m)^0")
+    end
+
+    test "a variable is raised with its value, as multiplying it by itself" do
+      {_, env} = eval!("let speed = 10 m/s")
+      {square, _env} = eval!("speed^2", env)
+      {product, _env} = eval!("speed * speed", env)
+      assert square == product
+
+      {energy, _env} = eval!("0.5 * 2 kg * speed^2 to J", env)
+      assert energy.name == "joule"
+      assert_in_delta energy.value, 100, 1.0e-9
+    end
+
+    test "a fractional power of a unit returns an error" do
+      assert eval_error("9 m^0.5") =~ "non-integer exponents"
+      assert eval_error("(9 m^2)^0.5") =~ "non-integer exponents"
     end
 
     test "concatenated exponent" do
@@ -368,18 +468,10 @@ defmodule Unity.InterpreterTest do
       assert eval_error("1.0e300 * 1.0e300") =~ "undefined or out of range"
     end
 
-    # Localize before 1.14.0 raises for a unit product past the float range,
-    # which reads as out of range. Localize 1.14.0 returns it as a Decimal.
-    test "a unit product past the float range" do
-      {:ok, ast} = Parser.parse("1.0e300 m * 1.0e300 m")
-
-      case Interpreter.eval(ast, %{}) do
-        {:ok, %Localize.Unit{name: "square-meter", value: value}, _environment} ->
-          assert Decimal.eq?(value, Decimal.new("1E+600"))
-
-        {:error, message} ->
-          assert message =~ "undefined or out of range"
-      end
+    test "a unit product past the float range is a Decimal" do
+      {result, _env} = eval!("1.0e300 m * 1.0e300 m")
+      assert result.name == "square-meter"
+      assert Decimal.eq?(result.value, Decimal.new("1E+600"))
     end
 
     test "zero divisors" do
@@ -396,6 +488,34 @@ defmodule Unity.InterpreterTest do
 
     test "a float literal out of range" do
       assert eval_error("1.0e400 m") =~ "number out of range"
+    end
+
+    test "assert_eq on units past the float range" do
+      large = "1.0e300 m * 1.0e300 m"
+      assert {true, _env} = eval!("assert_eq(#{large}, #{large})")
+      assert {true, _env} = eval!("assert_eq(1 m^2, 2 m^2, #{large})")
+      assert eval_error("assert_eq(#{large}, 1 m^2)") =~ "assertion failed"
+      assert eval_error("assert_eq(1 m^2, #{large})") =~ "assertion failed"
+    end
+
+    test "assert_eq on integers past the float range" do
+      assert {true, _env} = eval!("assert_eq(factorial(200), factorial(200))")
+      assert eval_error("assert_eq(factorial(200), 1)") =~ "assertion failed"
+    end
+
+    test "assert_eq within its tolerance" do
+      assert {true, _env} = eval!("assert_eq(1 km, 1000 m)")
+      assert {true, _env} = eval!("assert_eq(1 m, 1.05 m, 0.1)")
+      assert {true, _env} = eval!("assert_eq(1 m, 1.05 m, 10 cm)")
+      assert {true, _env} = eval!("assert_eq(10, 11, 1)")
+      assert eval_error("assert_eq(1 m, 1.05 m)") =~ "assertion failed"
+      assert eval_error("assert_eq(1 m, 1.05 m, 1 cm)") =~ "assertion failed"
+      assert eval_error("assert_eq(10, 11)") =~ "assertion failed"
+    end
+
+    test "a duration past the float range" do
+      assert eval_error("now() + 1.0e308 s * 10") =~ "out of range"
+      assert eval_error("now() - 1.0e308 s * 10") =~ "out of range"
     end
 
     test "assert_eq on units that cannot be converted" do

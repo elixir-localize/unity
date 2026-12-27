@@ -132,7 +132,7 @@ defmodule Unity.ParserTest do
     end
 
     test "double-star with quantity" do
-      assert {:ok, {:power, {:quantity, 9, {:unit_name, "m"}}, {:number, 2}}} =
+      assert {:ok, {:quantity, 9, {:power, {:unit_name, "m"}, {:number, 2}}}} =
                Parser.parse("9 m**2")
     end
   end
@@ -236,7 +236,7 @@ defmodule Unity.ParserTest do
 
     test "sqrt with unit expression" do
       assert {:ok, {:function, "sqrt", [arg]}} = Parser.parse("sqrt(9 m^2)")
-      assert {:power, {:quantity, 9, {:unit_name, "m"}}, {:number, 2}} = arg
+      assert {:quantity, 9, {:power, {:unit_name, "m"}, {:number, 2}}} = arg
     end
 
     test "abs" do

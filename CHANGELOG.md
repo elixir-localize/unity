@@ -1,5 +1,21 @@
 # Changelog
 
+## v1.5.0 (unreleased)
+
+### Bug Fixes
+
+* A power raises the whole of a parenthesized quantity or a variable: `(3 m)^2` is 9 square meters, where it was 3, and `(10 m/s)^2` is 100 square meters per square second. `4 m^-1` is 4 per meter.
+
+* A conversion target is read as the same expression is evaluated: `m/s*kg`, `m/(s/kg)`, `kg*(m/s)^2`, `s^-1` and `1/s` name the units they should, where they returned an error.
+
+* `assert_eq` compares values past the float range, and adding a duration past it to a date returns an error, where both raised.
+
+### Changed
+
+* A value split over several units is written as the locale lists units: "5 Fuß, 10 Zoll und 2,25 Zoll" in German, where the parts were always joined with commas.
+
+* Requires `localize ~> 1.17`, which cancels units of one kind across a rate: `60 mile-per-hour * 30 min` is 30 miles.
+
 ## v1.4.0 (2026-12-27)
 
 ### Enhancements

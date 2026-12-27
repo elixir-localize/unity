@@ -204,6 +204,7 @@ defmodule Unity.Parser do
     |> parsec(:expression)
     |> ignore(optional_ws)
     |> ignore(ascii_char([?)]))
+    |> reduce(:build_paren)
 
   # ── Base (atom of expression) ──
 
@@ -218,6 +219,8 @@ defmodule Unity.Parser do
     ])
 
   # ── Factor: base with optional exponent ──
+  # An exponent binds to the unit of a quantity, not to its number: `9 m^2`
+  # is 9 square meters. `(9 m)^2` raises the whole quantity.
 
   factor =
     base
@@ -614,19 +617,26 @@ defmodule Unity.Parser do
   end
 
   @doc false
-  def mark_exponent(parts) do
-    {:exponent, parts}
+  def build_paren([ast]) do
+    {:paren, ast}
   end
 
   @doc false
-  def build_factor(parts) do
-    case parts do
-      [base, {:exponent, [exponent]}] ->
-        {:power, base, exponent}
+  def mark_exponent([exponent]) do
+    {:exponent, without_paren(exponent)}
+  end
 
-      [base] ->
-        base
-    end
+  @doc false
+  def build_factor([{:quantity, value, unit_ast}, {:exponent, exponent}]) do
+    {:quantity, value, {:power, unit_ast, exponent}}
+  end
+
+  def build_factor([base, {:exponent, exponent}]) do
+    {:power, without_paren(base), exponent}
+  end
+
+  def build_factor([base]) do
+    without_paren(base)
   end
 
   @doc false
@@ -673,6 +683,15 @@ defmodule Unity.Parser do
   end
 
   # ── Helpers ──
+
+  # The parentheses matter only to an exponent that follows them.
+  defp without_paren({:paren, ast}) do
+    ast
+  end
+
+  defp without_paren(ast) do
+    ast
+  end
 
   defp build_left_assoc([first | rest]) do
     rest

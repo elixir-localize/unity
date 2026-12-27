@@ -78,21 +78,10 @@ defmodule Unity.Formatter do
     {:error, "options must be a keyword list, got: #{inspect(options)}"}
   end
 
+  # Localize joins the units as the locale writes a list of units, "5 Fuß,
+  # 10 Zoll und 2,25 Zoll" in German.
   def format({:decomposed, parts}, options) when is_list(parts) do
-    locale_options = build_locale_options(options)
-
-    results =
-      Enum.reduce_while(parts, {:ok, []}, fn unit, {:ok, acc} ->
-        case Localize.Unit.to_string(unit, locale_options) do
-          {:ok, str} -> {:cont, {:ok, [str | acc]}}
-          {:error, exception} -> {:halt, {:error, Exception.message(exception)}}
-        end
-      end)
-
-    case results do
-      {:ok, strings} -> {:ok, Enum.join(Enum.reverse(strings), ", ")}
-      {:error, _} = error -> error
-    end
+    format_default(parts, build_locale_options(options))
   end
 
   def format(%Localize.Unit{} = unit, options) do
@@ -208,8 +197,8 @@ defmodule Unity.Formatter do
     end
   end
 
-  defp format_default(unit, locale_options) do
-    case Localize.Unit.to_string(unit, locale_options) do
+  defp format_default(unit_or_units, locale_options) do
+    case Localize.Unit.to_string(unit_or_units, locale_options) do
       {:ok, string} -> {:ok, string}
       {:error, exception} -> {:error, Exception.message(exception)}
     end

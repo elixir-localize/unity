@@ -49,6 +49,10 @@ defmodule Unity.Interpreter do
                    @scalar_functions_1 ++
                    @scalar_functions_2
 
+  # How far apart `assert_eq/2` lets two values be, relative to the first.
+  @relative_tolerance 1.0e-9
+  @relative_tolerance_inverse 1_000_000_000
+
   @typedoc "A value an expression evaluates to."
   @type result ::
           Localize.Unit.t()
@@ -143,6 +147,15 @@ defmodule Unity.Interpreter do
   end
 
   # ── Quantity (number + unit) ──
+  # An exponent here belongs to the unit: `9 m^2` is 9 square meters.
+
+  def eval({:quantity, value, {:power, unit_ast, exponent_ast}}, environment) do
+    with {:ok, exponent, environment} <- eval(exponent_ast, environment),
+         {:ok, unit, environment} <- eval({:quantity, 1, unit_ast}, environment),
+         {:ok, power, environment} <- power_value(unit, exponent, environment) do
+      scale_unit(power, value, environment)
+    end
+  end
 
   def eval({:quantity, value, unit_ast}, environment) do
     case resolve_unit_ast(unit_ast) do
@@ -306,47 +319,125 @@ defmodule Unity.Interpreter do
     end
   end
 
-  defp resolve_unit_ast({:power, {:unit_name, name}, {:number, exponent}}) do
-    case Unity.Aliases.resolve(name) do
-      {:ok, cldr_name} ->
-        power_name = power_prefix(exponent) <> cldr_name
-        {:ok, power_name}
-
-      {:error, :unknown_unit} ->
-        suggestions = Unity.Aliases.suggest(name)
-        suggestion_text = format_suggestions(suggestions)
-        {:error, "unknown unit: #{inspect(name)}#{suggestion_text}"}
+  defp resolve_unit_ast(ast) do
+    with {:ok, parts} <- unit_parts(ast) do
+      parts_name(parts)
     end
   end
 
-  defp resolve_unit_ast({:div, left_ast, right_ast}) do
-    with {:ok, left_name} <- resolve_unit_ast(left_ast),
-         {:ok, right_name} <- resolve_unit_ast(right_ast) do
-      {:ok, left_name <> "-per-" <> right_name}
+  # The units a unit expression multiplies and those it divides by, each a
+  # list of unit names. A name holds one "per", with every unit after it
+  # below the line, so an expression is taken apart to be put together
+  # again: `m/s*kg` is `kilogram-meter-per-second`.
+  defp unit_parts({:mult, left_ast, right_ast}) do
+    with {:ok, {left_above, left_below}} <- unit_parts(left_ast),
+         {:ok, {right_above, right_below}} <- unit_parts(right_ast) do
+      {:ok, {left_above ++ right_above, left_below ++ right_below}}
     end
   end
 
-  defp resolve_unit_ast({:mult, left_ast, right_ast}) do
-    with {:ok, left_name} <- resolve_unit_ast(left_ast),
-         {:ok, right_name} <- resolve_unit_ast(right_ast) do
-      {:ok, left_name <> "-" <> right_name}
+  defp unit_parts({:div, left_ast, right_ast}) do
+    with {:ok, {left_above, left_below}} <- unit_parts(left_ast),
+         {:ok, {right_above, right_below}} <- unit_parts(right_ast) do
+      {:ok, {left_above ++ right_below, left_below ++ right_above}}
     end
   end
 
-  defp resolve_unit_ast(other) do
+  defp unit_parts({:power, base_ast, {:number, exponent}}) do
+    with {:ok, name} <- resolve_unit_ast(base_ast),
+         {:ok, unit, environment} <- new_unit(1, name, %{}),
+         {:ok, power, _environment} <- power_value(unit, exponent, environment) do
+      power_parts(power, name)
+    end
+  end
+
+  defp unit_parts({:number, 1}) do
+    {:ok, {[], []}}
+  end
+
+  defp unit_parts({:unit_name, _name} = ast) do
+    with {:ok, name} <- resolve_unit_ast(ast) do
+      {:ok, split_name(name)}
+    end
+  end
+
+  defp unit_parts(other) do
     {:error, "cannot resolve unit expression: #{inspect(other)}"}
   end
 
-  defp power_prefix(2) do
-    "square-"
+  defp power_parts(%Localize.Unit{value: value, name: name}, _base_name) when value == 1 do
+    {:ok, split_name(name)}
   end
 
-  defp power_prefix(3) do
-    "cubic-"
+  defp power_parts(1, _base_name) do
+    {:ok, {[], []}}
   end
 
-  defp power_prefix(n) do
-    "pow#{n}-"
+  # A constant in the unit, the 100 of `liter-per-100-kilometer`, goes into
+  # the value of its power, which leaves no name for the power itself.
+  defp power_parts(_power, base_name) do
+    {:error, "cannot convert to a power of #{inspect(base_name)}"}
+  end
+
+  defp split_name("per-" <> below) do
+    {[], [below]}
+  end
+
+  defp split_name(name) do
+    case String.split(name, "-per-", parts: 2) do
+      [above, below] -> {[above], [below]}
+      [above] -> {[above], []}
+    end
+  end
+
+  defp parts_name({[], []}) do
+    {:error, "cannot convert to a number: the target must name a unit"}
+  end
+
+  # Localize names the product where multiplying the parts changes no
+  # value: `m*m^2` is `cubic-meter`. Where it does, as for `m*ft`, the
+  # parts are named as they were written.
+  defp parts_name({above, below} = parts) do
+    case multiply_parts(above, below) do
+      {:ok, %Localize.Unit{value: value, name: name}, _environment} when value == 1 ->
+        {:ok, name}
+
+      _other ->
+        {:ok, joined_name(parts)}
+    end
+  end
+
+  defp multiply_parts(above, below) do
+    with {:ok, product, environment} <- combine_parts(above, 1, &mult_values/3) do
+      combine_parts(below, product, &div_values/3, environment)
+    end
+  end
+
+  defp combine_parts(names, initial, operation, environment \\ %{}) do
+    Enum.reduce_while(names, {:ok, initial, environment}, fn name, {:ok, product, environment} ->
+      case combine_part(name, product, operation, environment) do
+        {:ok, _product, _environment} = result -> {:cont, result}
+        {:error, _reason} = error -> {:halt, error}
+      end
+    end)
+  end
+
+  defp combine_part(name, product, operation, environment) do
+    with {:ok, unit, environment} <- new_unit(1, name, environment) do
+      operation.(product, unit, environment)
+    end
+  end
+
+  defp joined_name({above, []}) do
+    Enum.join(above, "-")
+  end
+
+  defp joined_name({[], below}) do
+    "per-" <> Enum.join(below, "-")
+  end
+
+  defp joined_name({above, below}) do
+    Enum.join(above, "-") <> "-per-" <> Enum.join(below, "-")
   end
 
   defp resolve_and_create(value, name) do
@@ -594,46 +685,45 @@ defmodule Unity.Interpreter do
     {:error, "cannot raise to non-numeric exponent"}
   end
 
-  defp power_unit(unit, int_exp, environment) do
-    power_name = power_prefix(int_exp) <> unit.name
-
-    case Localize.Unit.new(1, power_name) do
-      {:ok, _} ->
-        # For "9 m^2", the value stays 9 and the unit becomes square-meter.
-        # The exponent applies to the unit, not the value.
-        new_unit(unit.value || 1, power_name, environment)
-
-      {:error, _} ->
-        # Fall back to repeated multiplication for compound units
-        repeated_mult(unit, int_exp, environment)
-    end
-  end
-
-  defp repeated_mult(_unit, 0, environment) do
+  defp power_unit(_unit, 0, environment) do
     {:ok, 1, environment}
   end
 
-  defp repeated_mult(unit, 1, environment) do
-    {:ok, unit, environment}
-  end
-
-  defp repeated_mult(unit, n, environment) when n > 1 do
-    Enum.reduce_while(2..n, {:ok, unit, environment}, fn _i, {:ok, product, environment} ->
-      case mult_values(product, unit, environment) do
-        {:ok, _product, _environment} = result -> {:cont, result}
-        {:error, _reason} = error -> {:halt, error}
-      end
-    end)
-  end
-
-  defp repeated_mult(%Localize.Unit{value: value}, n, _environment) when n < 0 and value == 0 do
+  defp power_unit(%Localize.Unit{value: value}, exponent, _environment)
+       when exponent < 0 and value == 0 do
     {:error, "division by zero"}
   end
 
-  defp repeated_mult(unit, n, environment) when n < 0 do
-    with {:ok, result, environment} <- repeated_mult(unit, -n, environment) do
-      unit_math("power", fn -> Localize.Unit.Math.invert(result) end, environment)
+  defp power_unit(unit, exponent, environment) when exponent < 0 do
+    with {:ok, power, environment} <- power_unit(unit, -exponent, environment) do
+      div_values(1, power, environment)
     end
+  end
+
+  defp power_unit(unit, 1, environment) do
+    {:ok, unit, environment}
+  end
+
+  # By squaring, so a large exponent takes few multiplications.
+  defp power_unit(unit, exponent, environment) do
+    with {:ok, root, environment} <- power_unit(unit, div(exponent, 2), environment),
+         {:ok, square, environment} <- mult_values(root, root, environment) do
+      if rem(exponent, 2) == 0 do
+        {:ok, square, environment}
+      else
+        mult_values(square, unit, environment)
+      end
+    end
+  end
+
+  # `value` of a unit, keeping `value` as it was written where the unit
+  # stands for one of itself: `9 m^2` is 9 square meters, not 9.0.
+  defp scale_unit(%Localize.Unit{value: one, name: name}, value, environment) when one == 1 do
+    new_unit(value, name, environment)
+  end
+
+  defp scale_unit(unit, value, environment) do
+    mult_values(unit, value, environment)
   end
 
   # ── Negation ──
@@ -1024,17 +1114,19 @@ defmodule Unity.Interpreter do
 
   defp to_seconds(%Localize.Unit{} = unit) do
     case Localize.Unit.convert(unit, "second") do
-      {:ok, result} -> {:ok, result.value}
+      {:ok, %Localize.Unit{value: value}} when is_number(value) -> {:ok, value}
+      {:ok, _past_the_float_range} -> {:error, "the duration is out of range"}
       {:error, _} -> {:error, "cannot convert #{unit.name} to a duration"}
     end
   end
 
   # ── Assertion helpers ──
 
+  # A unit's value may be a `Decimal`, which Localize gives past the float
+  # range, so units are subtracted and compared by Localize.
   defp do_assert_eq(a, b, tolerance, environment) do
-    with {:ok, value_a, value_b} <- comparable_values(a, b),
-         {:ok, allowed} <- assertion_tolerance(tolerance, value_a, a) do
-      if abs(value_a - value_b) <= allowed do
+    with {:ok, equal?} <- equal_within(a, b, tolerance) do
+      if equal? do
         {:ok, true, environment}
       else
         {:error, "assertion failed: #{format_value(a)} != #{format_value(b)}"}
@@ -1042,10 +1134,30 @@ defmodule Unity.Interpreter do
     end
   end
 
-  defp comparable_values(%Localize.Unit{} = a, %Localize.Unit{} = b) do
+  defp equal_within(%Localize.Unit{} = a, %Localize.Unit{} = b, tolerance) do
+    with {:ok, converted} <- comparable_unit(b, a),
+         {:ok, allowed} <- unit_tolerance(tolerance, a),
+         {:ok, difference, _environment} <- sub_values(a, converted, %{}) do
+      within?(difference, allowed)
+    end
+  end
+
+  defp equal_within(a, b, tolerance) when is_number(a) and is_number(b) do
+    with {:ok, tolerance} <- number_tolerance(tolerance),
+         {:ok, equal?, _environment} <-
+           number_math("assert_eq", fn -> numbers_within?(a, b, tolerance) end, %{}) do
+      {:ok, equal?}
+    end
+  end
+
+  defp equal_within(a, b, _tolerance) do
+    {:error, "assert_eq: cannot compare #{format_value(a)} with #{format_value(b)}"}
+  end
+
+  defp comparable_unit(b, a) do
     case Localize.Unit.convert(b, a.name) do
       {:ok, converted} ->
-        {:ok, a.value * 1.0, converted.value * 1.0}
+        {:ok, converted}
 
       {:error, _reason} ->
         {:error,
@@ -1053,26 +1165,20 @@ defmodule Unity.Interpreter do
     end
   end
 
-  defp comparable_values(a, b) when is_number(a) and is_number(b) do
-    {:ok, a * 1.0, b * 1.0}
+  defp unit_tolerance(nil, a) do
+    with {:ok, allowed, _environment} <- mult_values(a, @relative_tolerance, %{}) do
+      {:ok, allowed}
+    end
   end
 
-  defp comparable_values(a, b) do
-    {:error, "assert_eq: cannot compare #{format_value(a)} with #{format_value(b)}"}
+  defp unit_tolerance(tolerance, a) when is_number(tolerance) do
+    {:ok, %{a | value: tolerance}}
   end
 
-  defp assertion_tolerance(nil, value_a, _a) do
-    {:ok, abs(value_a) * 1.0e-9}
-  end
-
-  defp assertion_tolerance(tolerance, _value_a, _a) when is_number(tolerance) do
-    {:ok, abs(tolerance)}
-  end
-
-  defp assertion_tolerance(%Localize.Unit{} = tolerance, _value_a, %Localize.Unit{} = a) do
+  defp unit_tolerance(%Localize.Unit{} = tolerance, a) do
     case Localize.Unit.convert(tolerance, a.name) do
       {:ok, converted} ->
-        {:ok, abs(converted.value)}
+        {:ok, converted}
 
       {:error, _reason} ->
         {:error,
@@ -1080,8 +1186,44 @@ defmodule Unity.Interpreter do
     end
   end
 
-  defp assertion_tolerance(tolerance, _value_a, _a) do
+  defp unit_tolerance(tolerance, _a) do
     {:error, "assert_eq: invalid tolerance #{format_value(tolerance)}"}
+  end
+
+  defp within?(difference, allowed) do
+    with {:ok, difference} <- Localize.Unit.Math.abs(difference),
+         {:ok, allowed} <- Localize.Unit.Math.abs(allowed) do
+      case Localize.Unit.compare(difference, allowed) do
+        {:error, reason} -> {:error, format_math_error("assert_eq", reason)}
+        order -> {:ok, order != :gt}
+      end
+    end
+  end
+
+  defp number_tolerance(tolerance) when is_nil(tolerance) or is_number(tolerance) do
+    {:ok, tolerance}
+  end
+
+  defp number_tolerance(tolerance) do
+    {:error, "assert_eq: invalid tolerance #{format_value(tolerance)}"}
+  end
+
+  defp numbers_within?(a, b, _tolerance) when a == b do
+    true
+  end
+
+  # Integers are compared as integers, since one past the float range has
+  # no float to take a relative tolerance of.
+  defp numbers_within?(a, b, nil) when is_integer(a) and is_integer(b) do
+    abs(a - b) * @relative_tolerance_inverse <= abs(a)
+  end
+
+  defp numbers_within?(a, b, nil) do
+    abs(a - b) <= abs(a) * @relative_tolerance
+  end
+
+  defp numbers_within?(a, b, tolerance) do
+    abs(a - b) <= abs(tolerance)
   end
 
   defp format_value(%Localize.Unit{} = u) do

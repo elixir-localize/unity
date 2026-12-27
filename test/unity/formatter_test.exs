@@ -30,6 +30,36 @@ defmodule Unity.FormatterTest do
     end
   end
 
+  describe "a list of units" do
+    test "is joined as the locale writes one" do
+      parts = [
+        Localize.Unit.new!(5, "foot"),
+        Localize.Unit.new!(10, "inch"),
+        Localize.Unit.new!(2.25, "millimeter")
+      ]
+
+      for {locale, expected} <- [
+            en: "5 feet, 10 inches, 2.25 millimeters",
+            de: "5 Fuß, 10 Zoll und 2,25 Millimeter",
+            ja: "5 フィート 10 インチ 2.25 ミリメートル"
+          ] do
+        assert {:ok, expected} == Formatter.format({:decomposed, parts}, locale: locale)
+      end
+
+      assert {:ok, "5 feet"} == Formatter.format({:decomposed, [hd(parts)]}, locale: :en)
+    end
+
+    test "takes the :digits option and returns an error for an unknown locale" do
+      parts = [Localize.Unit.new!(5, "foot"), Localize.Unit.new!(6.929134, "inch")]
+
+      assert {:ok, "5 feet, 6.93 inches"} ==
+               Formatter.format({:decomposed, parts}, digits: 2, locale: :en)
+
+      assert {:error, message} = Formatter.format({:decomposed, parts}, locale: "zz-bogus")
+      assert is_binary(message)
+    end
+  end
+
   describe "formats" do
     test "an output format that fits the value" do
       assert {:ok, "1.50"} = Formatter.format(1.5, output_format: "%.2f")
