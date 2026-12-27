@@ -1,5 +1,5 @@
 # Status
 
-**Status:** active, 2026-12-07
+**Status:** active, 2026-12-28
 
-Under development; functional work is tracked in `TODO.md`. 1.3.0 (2026-12-07) moved unity to Localize 1.12 and made evaluation and formatting return an error, rather than raise, on input they cannot compute.
+Under development; functional work is tracked in `TODO.md`. 1.5.0 (2026-12-28) requires Localize 1.17 and corrects powers of a quantity, conversion to a unit expression and comparison of values past the float range.

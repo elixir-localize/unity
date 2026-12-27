@@ -25,7 +25,7 @@ Start it from `iex -S mix`:
 
 ```text
 iex> Unity.Repl.start()
-Unity v1.4.0 — type help for commands, quit to exit
+Unity v1.5.0 — type help for commands, quit to exit
 
 > 3 meters to feet
 9.84252 feet

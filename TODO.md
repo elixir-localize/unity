@@ -4,6 +4,8 @@ Work planned for unity, the library, its REPL and its command-line escript.
 
 ## Open
 
+* [ ] **Raise units with `Localize.Unit.Math.pow/2`** — `Unity.Interpreter` raises a unit by repeated multiplication and divides a number by a unit by inverting it, which Localize 1.18 will do itself. Needs that release on hex.
+
 * [ ] **Compute plain numbers past the float range as Localize computes units** — `1.0e300 * 1.0e300` reports "undefined or out of range" because `Unity.Interpreter` multiplies floats, while `1.0e300 m * 1.0e300 m` gives `1E+600` square meters on Localize 1.14.0, which returns a `Decimal` there. Both should give the same answer.
 
 * [ ] **Format the forward value with `-e` and `-o`** — the default and verbose formats apply them only to the reciprocal line. `-o` hands its format to `:io_lib.format/2`, so `%g` keeps trailing zeros.
@@ -15,6 +17,8 @@ Work planned for unity, the library, its REPL and its command-line escript.
 * [ ] **Raise test coverage to the 90% that `mix test --cover` requires** — coverage is 45% (the REPL 2%, the command line 62%), so the lint row runs `mix test` without `--cover`, unlike the reference workflow.
 
 ## Done
+
+* [x] **Correct powers, conversion targets and large comparisons** — `(3 m)^2` is 9 square meters, `to m/s*kg` names the unit it should, and `assert_eq` compares values past the float range. 2026-12-28, v1.5.0.
 
 * [x] **Return errors, never raise, on input evaluation cannot compute** — `Unity.eval/2` and `Unity.Formatter.format/2` return an error for a domain or range error, a zero divisor, an inapplicable `-o` format or a non-string input. 2026-12-02.
 

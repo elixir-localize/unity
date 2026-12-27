@@ -29,7 +29,7 @@ Add `unity` to your list of dependencies in `mix.exs`:
 ```elixir
 def deps do
   [
-    {:unity, "~> 1.4"}
+    {:unity, "~> 1.5"}
   ]
 end
 ```
@@ -125,4 +125,4 @@ The full API reference is on [HexDocs](https://hexdocs.pm/unity).
 
 ## License
 
-Unity is licensed under Apache 2.0, and the GNU units definitions it ships under GPL-3.0-or-later. See [LICENSE.md](https://github.com/elixir-localize/unity/blob/v1.4.0/LICENSE.md).
+Unity is licensed under Apache 2.0, and the GNU units definitions it ships under GPL-3.0-or-later. See [LICENSE.md](https://github.com/elixir-localize/unity/blob/v1.5.0/LICENSE.md).
